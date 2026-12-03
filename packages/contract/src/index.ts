@@ -93,6 +93,17 @@ const taskInSlotSchema = taskFlatSchema.extend({
   taskLabels: z.array(z.object({ label: labelLiteSchema })),
 });
 
+/**
+ * A slot change would delete slots that the caller did not confirm, or a
+ * new running slot would cover later slots. `slotIds` names them.
+ */
+const slotConflictErrors = {
+  CONFLICT: {
+    status: 409,
+    data: z.object({ slotIds: z.array(z.number()) }),
+  },
+};
+
 /** What a change of one slot did to another slot in its way. */
 const neighborChangeSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -214,6 +225,7 @@ export const contract = oc.router({
       .output(z.object({ slots: z.array(slotSchema) })),
     start: oc
       .route({ method: "POST", path: "/slot/start" })
+      .errors(slotConflictErrors)
       .input(
         z.object({
           taskId: z.number().optional(),
@@ -228,6 +240,7 @@ export const contract = oc.router({
       ),
     stop: oc
       .route({ method: "POST", path: "/slot/stop" })
+      .errors(slotConflictErrors)
       .input(z.object({ at: z.date().optional() }))
       .output(
         z.object({
@@ -245,6 +258,7 @@ export const contract = oc.router({
       .output(z.object({ slot: slotSchema })),
     edit: oc
       .route({ method: "PATCH", path: "/slot/{id}" })
+      .errors(slotConflictErrors)
       .input(
         z.object({
           id: z.number(),
@@ -271,6 +285,7 @@ export const contract = oc.router({
       .output(z.object({ first: slotSchema, second: slotSchema })),
     insert: oc
       .route({ method: "POST", path: "/slots/insert" })
+      .errors(slotConflictErrors)
       .input(
         z.object({
           startedAt: z.date(),

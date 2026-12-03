@@ -26,14 +26,15 @@ export function roundToMinute(date: Date): Date {
   return d;
 }
 
-type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+/** A transaction of {@link Database}. */
+export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
 
 /**
  * Serialises all transactions that change slots, so two requests at the
  * same time (for example a retry) cannot both see the old state. The
  * constraint `slot_no_overlap` stays the last guard.
  */
-async function lockSlots(tx: Transaction) {
+export async function lockSlots(tx: Transaction) {
   await tx.execute(sql`select pg_advisory_xact_lock(${SLOT_LOCK})`);
 }
 
@@ -54,39 +55,39 @@ export async function getOpenSlot(db: Database) {
   });
 }
 
+/**
+ * Starts a running slot at `now` inside a transaction: a running slot that
+ * started in the same minute goes away, the slot before ends at `now`, and
+ * a slot after `now` stops it with a {@link SlotDeleteNotConfirmedError}.
+ */
+async function startRunning(tx: Transaction, now: Date, taskId: number | null) {
+  const openSlot = await tx.query.slot.findFirst({
+    where: isNull(slot.endedAt),
+  });
+  if (openSlot?.startedAt.getTime() === now.getTime())
+    await tx.delete(slot).where(eq(slot.id, openSlot.id));
+  await makeRoom(tx, null, { start: now, end: null }, []);
+  const [newSlot] = await tx
+    .insert(slot)
+    .values({
+      startedAt: now,
+      taskId,
+      state: taskId ? "active" : "no_task",
+    })
+    .returning();
+  if (!newSlot) throw new Error("Failed to create slot");
+  return newSlot;
+}
+
 export async function startSlot(db: Database, taskId?: number, at?: Date) {
   const now = roundToMinute(at ?? new Date());
 
   return db.transaction(async (tx) => {
     await lockSlots(tx);
-    // Close any open slot
     const openSlot = await tx.query.slot.findFirst({
       where: isNull(slot.endedAt),
     });
-
-    if (openSlot) {
-      if (openSlot.startedAt.getTime() === now.getTime()) {
-        await tx.delete(slot).where(eq(slot.id, openSlot.id));
-      } else {
-        await tx
-          .update(slot)
-          .set({ endedAt: now })
-          .where(eq(slot.id, openSlot.id));
-      }
-    }
-
-    const state = taskId ? ("active" as const) : ("no_task" as const);
-
-    const [newSlot] = await tx
-      .insert(slot)
-      .values({
-        startedAt: now,
-        taskId: taskId ?? null,
-        state,
-      })
-      .returning();
-
-    if (!newSlot) throw new Error("Failed to create slot");
+    const newSlot = await startRunning(tx, now, taskId ?? null);
     return {
       closedSlot: openSlot ? { ...openSlot, endedAt: now } : null,
       newSlot,
@@ -110,25 +111,7 @@ export async function stopSlot(db: Database, at?: Date) {
       return { closedSlot: null, newSlot: null };
     }
 
-    if (openSlot.startedAt.getTime() === now.getTime()) {
-      await tx.delete(slot).where(eq(slot.id, openSlot.id));
-    } else {
-      await tx
-        .update(slot)
-        .set({ endedAt: now })
-        .where(eq(slot.id, openSlot.id));
-    }
-
-    const [newSlot] = await tx
-      .insert(slot)
-      .values({
-        startedAt: now,
-        taskId: null,
-        state: "no_task" as const,
-      })
-      .returning();
-
-    if (!newSlot) throw new Error("Failed to create slot");
+    const newSlot = await startRunning(tx, now, null);
     return {
       closedSlot: { ...openSlot, endedAt: now },
       newSlot,
@@ -151,6 +134,8 @@ export async function doneSlot(db: Database, at?: Date) {
     if (!openSlot) {
       return { closedSlot: null };
     }
+    if (openSlot.startedAt > now)
+      throw new SlotRangeError("The running slot starts after this end");
 
     if (openSlot.startedAt.getTime() === now.getTime()) {
       await tx.delete(slot).where(eq(slot.id, openSlot.id));
@@ -353,11 +338,20 @@ async function makeRoom(
   return changes;
 }
 
+/** Times that cannot be a slot, such as an end before the start. */
+export class SlotRangeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SlotRangeError";
+  }
+}
+
 /** Rejects a range that cannot be a slot. */
 function checkRange(start: Date, end: Date | null, now: Date) {
-  if (end && end <= start) throw new Error("endedAt must be after startedAt");
+  if (end && end <= start)
+    throw new SlotRangeError("endedAt must be after startedAt");
   if (!end && start > now)
-    throw new Error("A running slot cannot start in the future");
+    throw new SlotRangeError("A running slot cannot start in the future");
 }
 
 /** The options of {@link editSlot} and {@link insertSlot}. */

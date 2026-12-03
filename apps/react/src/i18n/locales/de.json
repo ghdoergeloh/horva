@@ -215,6 +215,8 @@
     "coveredText_one": "Die neuen Zeiten überdecken diesen Slot ganz. Er wird gelöscht:",
     "coveredText_other": "Die neuen Zeiten überdecken diese Slots ganz. Sie werden gelöscht:",
     "coveredSlot": "{{from}}–{{to}} {{task}}",
+    "coveredUnknown_one": "Dazu ein Slot, der hier nicht angezeigt wird.",
+    "coveredUnknown_other": "Dazu {{count}} Slots, die hier nicht angezeigt werden.",
     "coveredAction": "Löschen und speichern",
     "deleteSlot": "Slot löschen",
     "deleteTitle": "Slot löschen?",

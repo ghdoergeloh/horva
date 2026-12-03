@@ -1,7 +1,9 @@
+import { ORPCError } from "@orpc/client";
 import { describe, expect, it } from "vitest";
 
 import type { TimelinePeriod, TimelineSlot } from "./timeline";
 import {
+  conflictSlotIds,
   draftTimes,
   mayRun,
   neighborChanges,
@@ -348,6 +350,19 @@ describe("neighborChanges", () => {
         resumeAt: at("10:30"),
       },
     ]);
+  });
+});
+
+describe("conflictSlotIds", () => {
+  it("reads the slot ids of a CONFLICT answer", () => {
+    expect(
+      conflictSlotIds(new ORPCError("CONFLICT", { data: { slotIds: [3, 4] } })),
+    ).toEqual([3, 4]);
+  });
+
+  it("ignores other errors", () => {
+    expect(conflictSlotIds(new ORPCError("BAD_REQUEST"))).toBeNull();
+    expect(conflictSlotIds(new Error("offline"))).toBeNull();
   });
 });
 

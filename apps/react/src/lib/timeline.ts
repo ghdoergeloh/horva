@@ -1,3 +1,5 @@
+import { ORPCError } from "@orpc/client";
+
 import type { BreakdownProject } from "@horva/ui/ProjectBreakdown";
 import type { SlotDraft, SlotTableSlot } from "@horva/ui/SlotTable";
 import type { WorkPeriod } from "@horva/ui/WorkPeriodList";
@@ -281,7 +283,9 @@ export function neighborChanges(
   const changes: NeighborChange[] = [];
   const others = slots
     .filter((s) => s.id !== slotId)
-    .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
+    .sort(
+      (a, b) => a.startedAt.getTime() - b.startedAt.getTime() || a.id - b.id,
+    );
   for (const slot of others) {
     const slotStart = slot.startedAt.getTime();
     const slotEnd = slot.endedAt?.getTime() ?? Infinity;
@@ -382,4 +386,16 @@ export function periodsOverlapping(
 export function weekQueryRange(weekStart: Date): { from: Date; to: Date } {
   const to = addDays(weekStart, 7);
   return { from: addDays(weekStart, -1), to: new Date(to.getTime() - 1) };
+}
+
+/**
+ * The slots the server wants to delete when it refuses a save with
+ * `CONFLICT`; `null` for any other error.
+ */
+export function conflictSlotIds(error: unknown): number[] | null {
+  if (!(error instanceof ORPCError) || error.code !== "CONFLICT") return null;
+  const data = error.data as { slotIds?: unknown } | undefined;
+  return Array.isArray(data?.slotIds)
+    ? data.slotIds.filter((id): id is number => typeof id === "number")
+    : null;
 }

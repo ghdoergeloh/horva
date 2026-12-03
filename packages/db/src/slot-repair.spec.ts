@@ -41,7 +41,7 @@ async function before(
   return database;
 }
 
-async function slotsAfterMigration(db: TestDatabase) {
+async function preview(db: TestDatabase) {
   const report = await previewSlotRepair(db.db);
   // The preview changes nothing.
   const rows = await db.db.select().from(slot).orderBy(slot.id);
@@ -131,7 +131,7 @@ describe("previewSlotRepair", () => {
     const ids = (await db.db.select().from(slot).orderBy(slot.id)).map(
       (s) => s.id,
     );
-    const { report, count } = await slotsAfterMigration(db);
+    const { report, count } = await preview(db);
     expect(count).toBe(8);
     expect(report.alreadyApplied).toBe(false);
     expect(report.deleted.map((s) => s.id)).toEqual([ids[2], ids[3]]);
@@ -171,13 +171,28 @@ describe("previewSlotRepair", () => {
     expect(report.deleted.map((s) => s.task)).toEqual(["Write"]);
   });
 
+  it("ends a slot that holds another one where the inner one starts", async () => {
+    // The time after the inner slot (09:30–12:00) is lost; the user chose
+    // this rule for old data.
+    const db = await before([
+      { start: "08:00", end: "12:00" },
+      { start: "09:00", end: "09:30" },
+    ]);
+    const outer = first(await db.db.select().from(slot).orderBy(slot.id));
+    const { report } = await preview(db);
+    expect(report.deleted).toEqual([]);
+    expect(report.shortened.map((s) => [s.slot.id, s.endedAt])).toEqual([
+      [outer.id, at("09:00")],
+    ]);
+  });
+
   it("keeps the later slot when two start at the same time", async () => {
     const db = await before([
       { start: "10:00", end: "11:00" },
       { start: "10:00", end: "10:30" },
     ]);
     const oldest = first(await db.db.select().from(slot).orderBy(slot.id));
-    const { report } = await slotsAfterMigration(db);
+    const { report } = await preview(db);
     expect(report.deleted.map((s) => s.id)).toEqual([oldest.id]);
   });
 });

@@ -5,6 +5,8 @@ import type { Database } from "@horva/db/client";
 import { contract } from "@horva/contract";
 import { handlers } from "@horva/core";
 
+import { toApiError } from "./api-errors";
+
 export interface RouterDeps {
   db: Database;
   /** The session of a request, or null without a valid login. */
@@ -25,10 +27,19 @@ export function createRouter(deps: RouterDeps) {
   const withSession = base.middleware(async ({ context, next }) =>
     next({ context: { session: await deps.getSession(context.headers) } }),
   );
-  const authed = base.use(withSession).use(({ context, next }) => {
-    if (!context.session) throw new ORPCError("UNAUTHORIZED");
-    return next({ context: { session: context.session } });
-  });
+  const authed = base
+    .use(withSession)
+    .use(({ context, next }) => {
+      if (!context.session) throw new ORPCError("UNAUTHORIZED");
+      return next({ context: { session: context.session } });
+    })
+    .use(async ({ next }) => {
+      try {
+        return await next();
+      } catch (error) {
+        throw toApiError(error);
+      }
+    });
   const open = base.use(withSession);
 
   return base.router({

@@ -7,7 +7,12 @@ import { label, taskLabel } from "@horva/db/schema";
 import { createTestDatabase } from "@horva/db/testing";
 
 import { createProjectFixture, createTaskFixture } from "../test-support/db.js";
-import { getOpenSlot, startSlot } from "./slot.service.js";
+import {
+  getOpenSlot,
+  insertSlot,
+  listSlots,
+  startSlot,
+} from "./slot.service.js";
 import {
   archiveTask,
   createTask,
@@ -228,6 +233,26 @@ describe("deleteTask", () => {
 
     const open = await getOpenSlot(db);
     expect(open).toBeUndefined();
+  });
+});
+
+describe("deleteTask with finished slots", () => {
+  it("keeps the times of finished slots", async () => {
+    const proj = await createProjectFixture(db);
+    const task = await createTaskFixture(db, proj.id);
+    const day = new Date("2026-06-01T00:00:00.000Z");
+    const at = (hour: number) => new Date(day.getTime() + hour * 3_600_000);
+    await insertSlot(db, at(9), at(10), task.id);
+    await insertSlot(db, at(11), at(12), task.id);
+    await insertSlot(db, at(13), at(14));
+
+    await deleteTask(db, task.id);
+    const rows = await listSlots(db, { from: at(0), to: at(23) });
+    expect(rows.map((r) => [r.startedAt, r.endedAt])).toEqual([
+      [at(9), at(10)],
+      [at(11), at(12)],
+      [at(13), at(14)],
+    ]);
   });
 });
 

@@ -17,6 +17,7 @@ import {
   insertSlot,
   listSlots,
   SlotDeleteNotConfirmedError,
+  SlotRangeError,
   splitSlot,
   startSlot,
   stopSlot,
@@ -75,6 +76,33 @@ describe("startSlot", () => {
 
     const stillThere = await getSlot(db, first.id);
     expect(stillThere).toBeUndefined();
+  });
+});
+
+describe("startSlot with slots in the way", () => {
+  it("ends a finished slot that overlaps the new start", async () => {
+    const { inserted } = await insertSlot(db, at(7, 30), at(8, 30));
+    await startSlot(db, undefined, at(8));
+    expect((await getSlot(db, inserted.id))?.endedAt).toEqual(at(8));
+  });
+
+  it("refuses a start before a later slot", async () => {
+    await insertSlot(db, at(9), at(10));
+    await expect(startSlot(db, undefined, at(8))).rejects.toBeInstanceOf(
+      SlotDeleteNotConfirmedError,
+    );
+  });
+
+  it("refuses a start before the running slot", async () => {
+    await startSlot(db, undefined, at(9));
+    await expect(startSlot(db, undefined, at(8))).rejects.toBeInstanceOf(
+      SlotDeleteNotConfirmedError,
+    );
+    await expect(stopSlot(db, at(8))).rejects.toBeInstanceOf(
+      SlotDeleteNotConfirmedError,
+    );
+    await expect(doneSlot(db, at(8))).rejects.toBeInstanceOf(SlotRangeError);
+    expect((await getOpenSlot(db))?.startedAt).toEqual(at(9));
   });
 });
 

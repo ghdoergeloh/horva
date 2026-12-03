@@ -149,8 +149,8 @@ export const slot = pgTable(
       sql`${table.endedAt} IS NULL OR ${table.endedAt} > ${table.startedAt}`,
     ),
     // Migration 0006 also adds the exclusion constraint "slot_no_overlap":
-    // no two slots share a minute, and at most one slot runs. Drizzle
-    // cannot describe exclusion constraints.
+    // no two slots overlap (half-open ranges), and at most one slot runs.
+    // Drizzle cannot describe exclusion constraints.
   ],
 );
 

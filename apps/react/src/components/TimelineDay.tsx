@@ -28,6 +28,7 @@ import type {
 import { client } from "#/lib/orpc.js";
 import { fmt } from "#/lib/timeFormatters.js";
 import {
+  conflictSlotIds,
   draftTimes,
   mayRun,
   neighborChanges,
@@ -110,13 +111,21 @@ function neighborNote(change: NeighborChange, t: T, texts: SlotTexts) {
   }
 }
 
+/** The slots a save would delete, and the answer to the question. */
+interface Covered {
+  slots: TimelineSlot[];
+  /** Slots the server named that this page has not loaded. */
+  unknown: number;
+  answer: (ok: boolean) => void;
+}
+
 /** The question whether a save may delete the slots it covers. */
 function CoveredDialog({
   covered,
   onClose,
   texts,
 }: {
-  covered: { slots: TimelineSlot[]; answer: (ok: boolean) => void } | null;
+  covered: Covered | null;
   onClose: () => void;
   texts: SlotTexts;
 }) {
@@ -140,7 +149,9 @@ function CoveredDialog({
           cancelLabel={t("timeline.slotTable.cancel")}
           onAction={() => covered.answer(true)}
         >
-          {t("timeline.coveredText", { count: covered.slots.length })}
+          {t("timeline.coveredText", {
+            count: covered.slots.length + covered.unknown,
+          })}
           {covered.slots.map((s) => (
             <span key={s.id} className="mt-1 block font-mono tabular-nums">
               {t("timeline.coveredSlot", {
@@ -149,6 +160,11 @@ function CoveredDialog({
               })}
             </span>
           ))}
+          {covered.unknown > 0 && (
+            <span className="mt-1 block">
+              {t("timeline.coveredUnknown", { count: covered.unknown })}
+            </span>
+          )}
         </AlertDialog>
       )}
     </Modal>
@@ -186,10 +202,7 @@ export function TimelineDay({
   const [toDelete, setToDelete] = useState<TimelineSlot | null>(null);
   const [deleteFailed, setDeleteFailed] = useState(false);
   // The question before a save deletes covered slots, and its answer.
-  const [covered, setCovered] = useState<{
-    slots: TimelineSlot[];
-    answer: (ok: boolean) => void;
-  } | null>(null);
+  const [covered, setCovered] = useState<Covered | null>(null);
   const texts = slotTexts(t);
 
   if (view === "periods")
@@ -227,8 +240,11 @@ export function TimelineDay({
   }
 
   /** Asks whether the covered slots may be deleted. */
-  function confirmCovered(slots: TimelineSlot[]) {
-    return new Promise<boolean>((answer) => setCovered({ slots, answer }));
+  function confirmCovered(ids: number[]) {
+    const slots = ids.flatMap((id) => loadedSlots.filter((s) => s.id === id));
+    return new Promise<boolean>((answer) =>
+      setCovered({ slots, unknown: ids.length - slots.length, answer }),
+    );
   }
 
   async function save(
@@ -244,24 +260,32 @@ export function TimelineDay({
       target.kind === "new" ? target.start : (slot?.startedAt ?? date),
     );
     if (!times) return;
-    const coveredSlots = neighborChanges(
+    const covered = neighborChanges(
       loadedSlots,
       times,
       slot?.id ?? null,
-    ).flatMap((change) => (change.kind === "delete" ? [change.slot] : []));
-    if (coveredSlots.length > 0 && !(await confirmCovered(coveredSlots)))
-      return;
-    const deleteSlotIds = coveredSlots.map((s) => s.id);
-    if (target.kind === "slot") {
+    ).flatMap((change) => (change.kind === "delete" ? [change.slot.id] : []));
+    if (covered.length > 0 && !(await confirmCovered(covered))) return;
+    const send = (deleteSlotIds: number[]) => {
+      if (target.kind === "new")
+        return client.slot.insert({
+          startedAt: times.start,
+          endedAt: times.end,
+          taskId: values.taskId === null ? null : Number(values.taskId),
+          deleteSlotIds,
+        });
       const edit = slot && slotEdit(slot, values);
-      if (edit) await client.slot.edit({ ...edit, deleteSlotIds });
-    } else {
-      await client.slot.insert({
-        startedAt: times.start,
-        endedAt: times.end,
-        taskId: values.taskId === null ? null : Number(values.taskId),
-        deleteSlotIds,
-      });
+      return edit ? client.slot.edit({ ...edit, deleteSlotIds }) : null;
+    };
+    try {
+      await send(covered);
+    } catch (error) {
+      // The server knows slots this page has not loaded or not seen yet.
+      const more = conflictSlotIds(error);
+      if (!more) throw error;
+      await queryClient.invalidateQueries({ queryKey: ["slots"] });
+      if (!(await confirmCovered(more))) return;
+      await send([...covered, ...more]);
     }
     await queryClient.invalidateQueries({ queryKey: ["slots"] });
     setEditing(null);

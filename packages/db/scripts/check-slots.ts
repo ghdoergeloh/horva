@@ -1,4 +1,3 @@
-import type { RepairedSlot } from "../src/slot-repair.js";
 /**
  * Shows what migration 0006 (no overlapping slots) changes in a database,
  * without changing anything:
@@ -9,7 +8,12 @@ import type { RepairedSlot } from "../src/slot-repair.js";
  * PGlite folder; without it, `DATABASE_URL` from `.env`. Close the Horva
  * app first: a PGlite folder can be open in one process only.
  */
-import { createDatabase, shownUrl } from "../src/client.js";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import type { RepairedSlot } from "../src/slot-repair.js";
+import { createDatabase, isPgliteUrl, shownUrl } from "../src/client.js";
 import { toDatabaseUrl } from "../src/copy-command.js";
 import { previewSlotRepair } from "../src/slot-repair.js";
 
@@ -24,11 +28,22 @@ if (!input) {
   process.exit(2);
 }
 const url = toDatabaseUrl(input, base);
+// Opening a folder without a database would create an empty one there.
+if (isPgliteUrl(url) && !existsSync(join(fileURLToPath(url), "PG_VERSION"))) {
+  console.error(`There is no database in ${fileURLToPath(url)}.`);
+  process.exit(2);
+}
 
 const time = (date: Date) =>
   date.toLocaleString("sv-SE", { dateStyle: "short", timeStyle: "short" });
 const describe = (s: RepairedSlot) =>
   `#${String(s.id)}  ${time(s.startedAt)} – ${s.endedAt ? time(s.endedAt) : "running"}  ${s.task ?? "(no task)"}`;
+
+/** The minutes a shortened slot loses; a running slot loses its rest. */
+const lost = (s: RepairedSlot, endedAt: Date) =>
+  s.endedAt
+    ? ` (${String(Math.round((s.endedAt.getTime() - endedAt.getTime()) / 60_000))} min less)`
+    : " (stops running)";
 
 const connection = createDatabase(url, { maxConnections: 1 });
 try {
@@ -47,7 +62,9 @@ try {
     if (report.shortened.length > 0) {
       console.log("\nEnd earlier, where the next slot starts:");
       for (const { slot, endedAt } of report.shortened)
-        console.log(`  ${describe(slot)}  →  ends ${time(endedAt)}`);
+        console.log(
+          `  ${describe(slot)}  →  ends ${time(endedAt)}${lost(slot, endedAt)}`,
+        );
     }
   }
 } catch (error) {
