@@ -8,6 +8,7 @@ import {
   getOpenSlot,
   getSlot,
   listSlots,
+  SlotDeleteNotConfirmedError,
   splitSlot,
 } from "@horva/core";
 
@@ -357,7 +358,24 @@ export function registerSlotMgmtCommands(program: Command): void {
             return;
           }
 
-          const result = await editSlot(db, id, changes);
+          let result;
+          try {
+            result = await editSlot(db, id, changes);
+          } catch (error) {
+            if (!(error instanceof SlotDeleteNotConfirmedError)) throw error;
+            const ids = error.slotIds.map((n) => `#${n}`).join(", ");
+            const ok = await confirm({
+              message: `The new times cover slot ${ids} completely. Delete it?`,
+              default: false,
+            });
+            if (!ok) {
+              console.log("No changes made.");
+              return;
+            }
+            result = await editSlot(db, id, changes, {
+              deleteSlotIds: error.slotIds,
+            });
+          }
 
           console.log(`${sym.edited} Slot #${id} updated`);
 
@@ -387,11 +405,17 @@ export function registerSlotMgmtCommands(program: Command): void {
               }
             }
           }
-          if (result.neighborAdjusted) {
-            const n = result.neighborAdjusted;
-            console.log(
-              `${sym.edited} Slot #${n.id} adjusted: ${n.field === "startedAt" ? "start" : "end"} ${formatTime(n.from)} → ${formatTime(n.to)}`,
-            );
+          for (const n of result.neighbors) {
+            if (n.kind === "delete")
+              console.log(`${sym.edited} Slot #${n.id} deleted`);
+            else if (n.kind === "split")
+              console.log(
+                `${sym.edited} Slot #${n.id} split: ends ${formatTime(n.endAt)}, goes on at ${formatTime(n.resumeAt)}`,
+              );
+            else
+              console.log(
+                `${sym.edited} Slot #${n.id} adjusted: ${n.kind} ${n.from ? formatTime(n.from) : "open"} → ${formatTime(n.to)}`,
+              );
           }
           if (changes.taskId !== undefined) {
             const oldTask = current.task

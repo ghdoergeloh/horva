@@ -1,12 +1,44 @@
 import type { Database } from "@horva/db/client";
-import { and, asc, between, eq, gte, isNull, lte } from "@horva/db";
+import {
+  and,
+  asc,
+  between,
+  eq,
+  gt,
+  gte,
+  isNull,
+  lt,
+  lte,
+  ne,
+  or,
+  sql,
+} from "@horva/db";
 import { slot } from "@horva/db/schema";
+
+import type { NeighborChange } from "./slot-plan.js";
+import { deletedIds, planSlotChange } from "./slot-plan.js";
+
+export type { NeighborChange } from "./slot-plan.js";
 
 export function roundToMinute(date: Date): Date {
   const d = new Date(date);
   d.setSeconds(0, 0);
   return d;
 }
+
+type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+/**
+ * Serialises all transactions that change slots, so two requests at the
+ * same time (for example a retry) cannot both see the old state. The
+ * constraint `slot_no_overlap` stays the last guard.
+ */
+async function lockSlots(tx: Transaction) {
+  await tx.execute(sql`select pg_advisory_xact_lock(${SLOT_LOCK})`);
+}
+
+/** An arbitrary, fixed key for {@link lockSlots}. */
+const SLOT_LOCK = 4_711_001;
 
 export async function getOpenSlot(db: Database) {
   return db.query.slot.findFirst({
@@ -26,6 +58,7 @@ export async function startSlot(db: Database, taskId?: number, at?: Date) {
   const now = roundToMinute(at ?? new Date());
 
   return db.transaction(async (tx) => {
+    await lockSlots(tx);
     // Close any open slot
     const openSlot = await tx.query.slot.findFirst({
       where: isNull(slot.endedAt),
@@ -65,6 +98,7 @@ export async function stopSlot(db: Database, at?: Date) {
   const now = roundToMinute(at ?? new Date());
 
   return db.transaction(async (tx) => {
+    await lockSlots(tx);
     const openSlot = await tx.query.slot.findFirst({
       where: isNull(slot.endedAt),
       with: {
@@ -105,24 +139,30 @@ export async function stopSlot(db: Database, at?: Date) {
 export async function doneSlot(db: Database, at?: Date) {
   const now = roundToMinute(at ?? new Date());
 
-  const openSlot = await db.query.slot.findFirst({
-    where: isNull(slot.endedAt),
-    with: {
-      task: { with: { project: true } },
-    },
+  return db.transaction(async (tx) => {
+    await lockSlots(tx);
+    const openSlot = await tx.query.slot.findFirst({
+      where: isNull(slot.endedAt),
+      with: {
+        task: { with: { project: true } },
+      },
+    });
+
+    if (!openSlot) {
+      return { closedSlot: null };
+    }
+
+    if (openSlot.startedAt.getTime() === now.getTime()) {
+      await tx.delete(slot).where(eq(slot.id, openSlot.id));
+    } else {
+      await tx
+        .update(slot)
+        .set({ endedAt: now })
+        .where(eq(slot.id, openSlot.id));
+    }
+
+    return { closedSlot: { ...openSlot, endedAt: now } };
   });
-
-  if (!openSlot) {
-    return { closedSlot: null };
-  }
-
-  if (openSlot.startedAt.getTime() === now.getTime()) {
-    await db.delete(slot).where(eq(slot.id, openSlot.id));
-  } else {
-    await db.update(slot).set({ endedAt: now }).where(eq(slot.id, openSlot.id));
-  }
-
-  return { closedSlot: { ...openSlot, endedAt: now } };
 }
 
 export async function assignTaskToSlot(
@@ -230,128 +270,164 @@ export async function getNextSlot(
   );
 }
 
+/** Thrown when a change would delete slots that the caller did not confirm. */
+export class SlotDeleteNotConfirmedError extends Error {
+  /** The slots that the change deletes. */
+  readonly slotIds: number[];
+
+  constructor(slotIds: number[]) {
+    super(
+      `The change deletes slot ${slotIds.map((id) => `#${String(id)}`).join(", ")}. Confirm the deletion and try again.`,
+    );
+    this.name = "SlotDeleteNotConfirmedError";
+    this.slotIds = slotIds;
+  }
+}
+
+const withTaskQuery = {
+  task: {
+    with: { project: true, taskLabels: { with: { label: true } } },
+  },
+} as const;
+
+/**
+ * Makes room for a slot from `start` to `end` (`null`: running): shortens,
+ * splits or deletes the other slots in the way, see {@link planSlotChange}.
+ * Deleting needs the id in `confirmed`; otherwise nothing changes and a
+ * {@link SlotDeleteNotConfirmedError} is thrown.
+ */
+async function makeRoom(
+  tx: Transaction,
+  selfId: number | null,
+  range: { start: Date; end: Date | null },
+  confirmed: readonly number[],
+): Promise<NeighborChange[]> {
+  const others = await tx.query.slot.findMany({
+    where: and(
+      selfId === null ? undefined : ne(slot.id, selfId),
+      range.end ? lt(slot.startedAt, range.end) : undefined,
+      or(isNull(slot.endedAt), gt(slot.endedAt, range.start)),
+    ),
+  });
+  const changes = planSlotChange(others, range);
+  const unconfirmed = deletedIds(changes).filter(
+    (id) => !confirmed.includes(id),
+  );
+  if (unconfirmed.length > 0)
+    throw new SlotDeleteNotConfirmedError(unconfirmed);
+
+  for (const change of changes) {
+    switch (change.kind) {
+      case "delete":
+        await tx.delete(slot).where(eq(slot.id, change.id));
+        break;
+      case "end":
+        await tx
+          .update(slot)
+          .set({ endedAt: change.to })
+          .where(eq(slot.id, change.id));
+        break;
+      case "start":
+        await tx
+          .update(slot)
+          .set({ startedAt: change.to })
+          .where(eq(slot.id, change.id));
+        break;
+      case "split": {
+        const other = others.find((o) => o.id === change.id);
+        if (!other) break;
+        await tx
+          .update(slot)
+          .set({ endedAt: change.endAt })
+          .where(eq(slot.id, change.id));
+        await tx.insert(slot).values({
+          startedAt: change.resumeAt,
+          endedAt: other.endedAt,
+          taskId: other.taskId,
+          state: other.state,
+        });
+        break;
+      }
+    }
+  }
+  return changes;
+}
+
+/** Rejects a range that cannot be a slot. */
+function checkRange(start: Date, end: Date | null, now: Date) {
+  if (end && end <= start) throw new Error("endedAt must be after startedAt");
+  if (!end && start > now)
+    throw new Error("A running slot cannot start in the future");
+}
+
+/** The options of {@link editSlot} and {@link insertSlot}. */
+export interface SlotChangeOptions {
+  /** Slots the caller agreed to delete, as the change covers them. */
+  deleteSlotIds?: readonly number[];
+  /** The current time; a running slot must not start after it. */
+  now?: Date;
+}
+
+/**
+ * Changes a slot. Other slots in the way are shortened or split; slots it
+ * covers completely are deleted, but only when their ids are in
+ * `deleteSlotIds`. `neighbors` says what happened to the other slots.
+ */
 export async function editSlot(
   db: Database,
   id: number,
   changes: { startedAt?: Date; endedAt?: Date | null; taskId?: number | null },
+  options: SlotChangeOptions = {},
 ): Promise<{
   updated: NonNullable<Awaited<ReturnType<typeof getSlot>>>;
-  neighborAdjusted?: {
-    id: number;
-    field: "startedAt" | "endedAt";
-    from: Date;
-    to: Date;
-  };
+  neighbors: NeighborChange[];
 }> {
   return db.transaction(async (tx) => {
-    const current = await tx.query.slot.findFirst({
-      where: eq(slot.id, id),
-      with: {
-        task: {
-          with: { project: true, taskLabels: { with: { label: true } } },
-        },
-      },
-    });
+    await lockSlots(tx);
+    const current = await tx.query.slot.findFirst({ where: eq(slot.id, id) });
     if (!current) throw new Error(`Slot #${id} not found`);
 
-    const newStart = changes.startedAt ?? current.startedAt;
+    const newStart = changes.startedAt
+      ? roundToMinute(changes.startedAt)
+      : current.startedAt;
     const newEnd =
-      changes.endedAt !== undefined ? changes.endedAt : current.endedAt;
+      changes.endedAt === undefined
+        ? current.endedAt
+        : changes.endedAt && roundToMinute(changes.endedAt);
 
-    let neighborAdjusted:
-      | { id: number; field: "startedAt" | "endedAt"; from: Date; to: Date }
-      | undefined;
-
-    if (changes.endedAt !== undefined && newEnd !== null) {
-      // Check next slot
-      const startOfDay = new Date(current.startedAt);
-      startOfDay.setHours(0, 0, 0, 0);
-      const endOfDay = new Date(current.startedAt);
-      endOfDay.setHours(23, 59, 59, 999);
-
-      const allSlots = await tx.query.slot.findMany({
-        where: and(between(slot.startedAt, startOfDay, endOfDay)),
-        orderBy: [asc(slot.startedAt)],
-      });
-      const nextSlot = allSlots.find(
-        (sl) => sl.id !== id && sl.startedAt >= current.startedAt,
+    let neighbors: NeighborChange[] = [];
+    const timesChanged =
+      newStart.getTime() !== current.startedAt.getTime() ||
+      newEnd?.getTime() !== current.endedAt?.getTime();
+    if (timesChanged) {
+      checkRange(newStart, newEnd, options.now ?? new Date());
+      neighbors = await makeRoom(
+        tx,
+        id,
+        { start: newStart, end: newEnd },
+        options.deleteSlotIds ?? [],
       );
-
-      if (nextSlot && newEnd > nextSlot.startedAt) {
-        await tx
-          .update(slot)
-          .set({ startedAt: newEnd })
-          .where(eq(slot.id, nextSlot.id));
-        neighborAdjusted = {
-          id: nextSlot.id,
-          field: "startedAt",
-          from: nextSlot.startedAt,
-          to: newEnd,
-        };
-      }
     }
 
-    if (changes.startedAt !== undefined) {
-      // Check prev slot
-      const startOfDay = new Date(current.startedAt);
-      startOfDay.setHours(0, 0, 0, 0);
-      const endOfDay = new Date(current.startedAt);
-      endOfDay.setHours(23, 59, 59, 999);
-
-      const allSlots = await tx.query.slot.findMany({
-        where: and(between(slot.startedAt, startOfDay, endOfDay)),
-        orderBy: [asc(slot.startedAt)],
-      });
-      const prevSlot = [...allSlots]
-        .reverse()
-        .find((sl) => sl.id !== id && sl.startedAt < current.startedAt);
-
-      const prevEnd = prevSlot?.endedAt ?? current.startedAt;
-      if (prevSlot && newStart < prevEnd) {
-        await tx
-          .update(slot)
-          .set({ endedAt: newStart })
-          .where(eq(slot.id, prevSlot.id));
-        neighborAdjusted = {
-          id: prevSlot.id,
-          field: "endedAt",
-          from: prevEnd,
-          to: newStart,
-        };
-      }
-    }
-
-    const updateData: Partial<typeof current> = {};
-    if (changes.startedAt) updateData.startedAt = changes.startedAt;
-    if (changes.endedAt !== undefined) updateData.endedAt = changes.endedAt;
+    const updateData: Partial<typeof current> = {
+      startedAt: newStart,
+      endedAt: newEnd,
+    };
     if (changes.taskId !== undefined) {
       updateData.taskId = changes.taskId;
       updateData.state = changes.taskId === null ? "no_task" : "active";
-    }
-    // Reopening (endedAt → null): restore appropriate state based on current task
-    if (changes.endedAt === null && changes.taskId === undefined) {
-      const effectiveTaskId = current.taskId;
-      updateData.state = effectiveTaskId ? "active" : "no_task";
+    } else if (changes.endedAt === null) {
+      // Reopening: the state follows the task again.
+      updateData.state = current.taskId ? "active" : "no_task";
     }
 
-    const [updated] = await tx
-      .update(slot)
-      .set(updateData)
-      .where(eq(slot.id, id))
-      .returning();
-    if (!updated) throw new Error("Slot not found");
-
-    const withTask = await tx.query.slot.findFirst({
+    await tx.update(slot).set(updateData).where(eq(slot.id, id));
+    const updated = await tx.query.slot.findFirst({
       where: eq(slot.id, id),
-      with: {
-        task: {
-          with: { project: true, taskLabels: { with: { label: true } } },
-        },
-      },
+      with: withTaskQuery,
     });
-    if (!withTask) throw new Error("Slot not found after update");
-
-    return { updated: withTask, neighborAdjusted };
+    if (!updated) throw new Error("Slot not found after update");
+    return { updated, neighbors };
   });
 }
 
@@ -362,103 +438,55 @@ export async function deleteSlot(db: Database, id: number) {
   return existing;
 }
 
+/**
+ * Adds a slot; without an end it runs. Other slots in the way are handled
+ * as in {@link editSlot}.
+ */
 export async function insertSlot(
   db: Database,
   startedAt: Date,
   endedAt: Date | null | undefined,
   taskId?: number | null,
+  options: SlotChangeOptions = {},
 ): Promise<{
   inserted: NonNullable<Awaited<ReturnType<typeof getSlot>>>;
-  neighborAdjusted?: {
-    id: number;
-    field: "startedAt" | "endedAt";
-    from: Date;
-    to: Date;
-  };
+  neighbors: NeighborChange[];
 }> {
-  const roundedStart = roundToMinute(startedAt);
-  const roundedEnd = endedAt ? roundToMinute(endedAt) : null;
-  if (roundedEnd && roundedEnd <= roundedStart) {
-    throw new Error("endedAt must be after startedAt");
-  }
+  const start = roundToMinute(startedAt);
+  const end = endedAt ? roundToMinute(endedAt) : null;
+  checkRange(start, end, options.now ?? new Date());
 
   return db.transaction(async (tx) => {
-    const startOfDay = new Date(roundedStart);
-    startOfDay.setHours(0, 0, 0, 0);
-    const endOfDay = new Date(roundedStart);
-    endOfDay.setHours(23, 59, 59, 999);
-
-    const allSlots = await tx.query.slot.findMany({
-      where: and(between(slot.startedAt, startOfDay, endOfDay)),
-      orderBy: [asc(slot.startedAt)],
-    });
-
-    let neighborAdjusted:
-      | { id: number; field: "startedAt" | "endedAt"; from: Date; to: Date }
-      | undefined;
-
-    // Check prev slot (adjust its endedAt if it overlaps with our start)
-    const prevSlot = [...allSlots]
-      .reverse()
-      .find((sl) => sl.startedAt < roundedStart);
-    if (prevSlot?.endedAt && prevSlot.endedAt > roundedStart) {
-      await tx
-        .update(slot)
-        .set({ endedAt: roundedStart })
-        .where(eq(slot.id, prevSlot.id));
-      neighborAdjusted = {
-        id: prevSlot.id,
-        field: "endedAt",
-        from: prevSlot.endedAt,
-        to: roundedStart,
-      };
-    }
-
-    // Check next slot (adjust its startedAt if it overlaps with our end)
-    if (roundedEnd) {
-      const nextSlot = allSlots.find((sl) => sl.startedAt >= roundedStart);
-      if (nextSlot && roundedEnd > nextSlot.startedAt) {
-        await tx
-          .update(slot)
-          .set({ startedAt: roundedEnd })
-          .where(eq(slot.id, nextSlot.id));
-        neighborAdjusted = {
-          id: nextSlot.id,
-          field: "startedAt",
-          from: nextSlot.startedAt,
-          to: roundedEnd,
-        };
-      }
-    }
-
-    const state = taskId ? ("active" as const) : ("no_task" as const);
+    await lockSlots(tx);
+    const neighbors = await makeRoom(
+      tx,
+      null,
+      { start, end },
+      options.deleteSlotIds ?? [],
+    );
     const [inserted] = await tx
       .insert(slot)
       .values({
-        startedAt: roundedStart,
-        endedAt: roundedEnd,
+        startedAt: start,
+        endedAt: end,
         taskId: taskId ?? null,
-        state,
+        state: taskId ? "active" : "no_task",
       })
       .returning();
     if (!inserted) throw new Error("Failed to insert slot");
 
     const withTask = await tx.query.slot.findFirst({
       where: eq(slot.id, inserted.id),
-      with: {
-        task: {
-          with: { project: true, taskLabels: { with: { label: true } } },
-        },
-      },
+      with: withTaskQuery,
     });
     if (!withTask) throw new Error("Slot not found after insert");
-
-    return { inserted: withTask, neighborAdjusted };
+    return { inserted: withTask, neighbors };
   });
 }
 
 export async function splitSlot(db: Database, id: number, at: Date) {
   return db.transaction(async (tx) => {
+    await lockSlots(tx);
     const original = await tx.query.slot.findFirst({
       where: eq(slot.id, id),
       with: {
