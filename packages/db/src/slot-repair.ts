@@ -7,7 +7,7 @@ import { sql } from "./index.js";
 import { migrationsFolder } from "./migrate.js";
 
 /** The migration that repairs overlapping slots and forbids new ones. */
-export const SLOT_INTEGRITY_MIGRATION = "0006_slot_integrity.sql";
+const SLOT_INTEGRITY_MIGRATION = "0006_slot_integrity.sql";
 
 /** A slot as the repair report shows it. */
 export interface RepairedSlot {

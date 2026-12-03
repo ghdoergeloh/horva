@@ -55,6 +55,18 @@ async function clearWeek(page: Page, day: string) {
   for (const slot of slots) await rpc(page, "slot/delete", { id: slot.id });
 }
 
+/**
+ * Deletes every slot that starts at or after `from`. A running slot reaches
+ * to the end of time, so it would cover the slots of other tests.
+ */
+async function clearFrom(page: Page, from: Date) {
+  const { slots } = await rpc<{ slots: { id: number }[] }>(page, "slot/list", {
+    from,
+    to: new Date("2100-01-01T00:00:00Z"),
+  });
+  for (const slot of slots) await rpc(page, "slot/delete", { id: slot.id });
+}
+
 /** Creates a project with a task; the names carry a suffix per run. */
 async function projectWithTask(page: Page, project: string, task: string) {
   const suffix = Math.random().toString(36).slice(2, 6);
@@ -77,6 +89,7 @@ async function addSlot(
   end: Date | null,
   taskId: number | null = null,
 ) {
+  if (!end) await clearFrom(page, start);
   const { inserted } = await rpc<{ inserted: { id: number } }>(
     page,
     "slot/insert",
@@ -359,6 +372,75 @@ test("a slot is deleted after a question", async ({ page }) => {
   await expect(question).toHaveCount(0);
   await expect(row(page, /^10:00 11:00/)).toHaveCount(0);
   await expect(row(page, /^09:00 10:00 1:00/)).toBeVisible();
+});
+
+test("a new start that covers a whole slot asks before deleting it", async ({
+  page,
+}) => {
+  const day = "2026-01-14";
+  await clearWeek(page, day);
+  await addSlot(page, at(day, "10:00"), at(day, "11:00"));
+  await addSlot(page, at(day, "11:00"), at(day, "11:15"));
+  await addSlot(page, at(day, "11:15"), at(day, "12:00"));
+  await openTimeline(page, at(day, "18:00"));
+  const editRow = page.locator("tr[data-editing]");
+
+  await page
+    .getByRole("button", { name: "Slot 11:15–12:00 bearbeiten" })
+    .click();
+  await page.keyboard.type("1045");
+  // The row names every slot in the way, not only the next one.
+  await expect(editRow).toContainText("endet dann um 10:45");
+  await expect(editRow).toContainText("11:00–11:15");
+  await editRow.getByRole("button", { name: "Speichern" }).click();
+
+  const question = page.getByRole("alertdialog", {
+    name: "Überdeckte Slots löschen?",
+  });
+  await expect(question).toContainText("11:00–11:15");
+  // Cancel keeps everything and the row stays open.
+  await question.getByRole("button", { name: "Abbrechen" }).click();
+  await expect(question).toHaveCount(0);
+  await expect(editRow).toBeVisible();
+  await expect(row(page, /^11:00 11:15/)).toBeVisible();
+
+  await editRow.getByRole("button", { name: "Speichern" }).click();
+  await question.getByRole("button", { name: "Löschen und speichern" }).click();
+  await expect(editRow).toHaveCount(0);
+  await expect(row(page, /^10:00 10:45 0:45/)).toBeVisible();
+  await expect(row(page, /^10:45 12:00 1:15/)).toBeVisible();
+  await expect(row(page, /^11:00 11:15/)).toHaveCount(0);
+});
+
+test("a forgotten start: a new slot runs from five minutes ago", async ({
+  page,
+}) => {
+  const day = "2026-01-21";
+  await clearWeek(page, day);
+  await clearFrom(page, at(day, "00:00"));
+  await addSlot(page, at(day, "08:00"), at(day, "09:00"));
+  await openTimeline(page, at(day, "10:00"));
+  const editRow = page.locator("tr[data-editing]");
+
+  await page
+    .getByRole("button", { name: "Slot eintragen", exact: true })
+    .click();
+  await page.keyboard.type("0955");
+  await editRow.getByRole("button", { name: "Läuft noch" }).click();
+  await expect(editRow).toContainText("jetzt");
+  await editRow.getByRole("button", { name: "Speichern" }).click();
+  await expect(editRow).toHaveCount(0);
+  await expect(row(page, /^09:55 jetzt/)).toBeVisible();
+
+  // The end of the running slot can be set again; that stops it.
+  await page
+    .getByRole("button", { name: "Slot 09:55–jetzt bearbeiten" })
+    .click();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  await page.keyboard.type("0958");
+  await editRow.getByRole("button", { name: "Speichern" }).click();
+  await expect(row(page, /^09:55 09:58 0:03/)).toBeVisible();
 });
 
 test("a failed delete says so and reloads the day", async ({ page }) => {
