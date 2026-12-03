@@ -58,7 +58,7 @@ export async function getOpenSlot(db: Database) {
 /**
  * Starts a running slot at `now` inside a transaction: a running slot that
  * started in the same minute goes away, the slot before ends at `now`, and
- * a slot after `now` stops it with a {@link SlotDeleteNotConfirmedError}.
+ * a slot after `now` stops it with a {@link SlotRangeError}.
  */
 async function startRunning(tx: Transaction, now: Date, taskId: number | null) {
   const openSlot = await tx.query.slot.findFirst({
@@ -66,7 +66,13 @@ async function startRunning(tx: Transaction, now: Date, taskId: number | null) {
   });
   if (openSlot?.startedAt.getTime() === now.getTime())
     await tx.delete(slot).where(eq(slot.id, openSlot.id));
-  await makeRoom(tx, null, { start: now, end: null }, []);
+  try {
+    await makeRoom(tx, null, { start: now, end: null }, []);
+  } catch (error) {
+    if (!(error instanceof SlotDeleteNotConfirmedError)) throw error;
+    const ids = error.slotIds.map((id) => `#${String(id)}`).join(", ");
+    throw new SlotRangeError(`Slot ${ids} lies after this start`);
+  }
   const [newSlot] = await tx
     .insert(slot)
     .values({

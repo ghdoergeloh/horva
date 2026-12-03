@@ -89,18 +89,16 @@ describe("startSlot with slots in the way", () => {
   it("refuses a start before a later slot", async () => {
     await insertSlot(db, at(9), at(10));
     await expect(startSlot(db, undefined, at(8))).rejects.toBeInstanceOf(
-      SlotDeleteNotConfirmedError,
+      SlotRangeError,
     );
   });
 
   it("refuses a start before the running slot", async () => {
     await startSlot(db, undefined, at(9));
     await expect(startSlot(db, undefined, at(8))).rejects.toBeInstanceOf(
-      SlotDeleteNotConfirmedError,
+      SlotRangeError,
     );
-    await expect(stopSlot(db, at(8))).rejects.toBeInstanceOf(
-      SlotDeleteNotConfirmedError,
-    );
+    await expect(stopSlot(db, at(8))).rejects.toBeInstanceOf(SlotRangeError);
     await expect(doneSlot(db, at(8))).rejects.toBeInstanceOf(SlotRangeError);
     expect((await getOpenSlot(db))?.startedAt).toEqual(at(9));
   });

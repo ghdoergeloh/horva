@@ -94,8 +94,8 @@ const taskInSlotSchema = taskFlatSchema.extend({
 });
 
 /**
- * A slot change would delete slots that the caller did not confirm, or a
- * new running slot would cover later slots. `slotIds` names them.
+ * A slot change would delete slots that the caller did not confirm.
+ * `slotIds` names them.
  */
 const slotConflictErrors = {
   CONFLICT: {
@@ -225,7 +225,6 @@ export const contract = oc.router({
       .output(z.object({ slots: z.array(slotSchema) })),
     start: oc
       .route({ method: "POST", path: "/slot/start" })
-      .errors(slotConflictErrors)
       .input(
         z.object({
           taskId: z.number().optional(),
@@ -240,7 +239,6 @@ export const contract = oc.router({
       ),
     stop: oc
       .route({ method: "POST", path: "/slot/stop" })
-      .errors(slotConflictErrors)
       .input(z.object({ at: z.date().optional() }))
       .output(
         z.object({

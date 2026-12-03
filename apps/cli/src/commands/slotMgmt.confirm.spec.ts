@@ -7,6 +7,8 @@ import { createTestDatabase } from "@horva/db/testing";
 const state = vi.hoisted(() => ({
   db: undefined as unknown,
   answers: [] as boolean[],
+  /** Runs at the first question, as another device would. */
+  meanwhile: undefined as (() => Promise<unknown>) | undefined,
 }));
 
 vi.mock("../lib/db.js", () => ({
@@ -15,7 +17,12 @@ vi.mock("../lib/db.js", () => ({
   },
 }));
 vi.mock("@inquirer/prompts", () => ({
-  confirm: vi.fn(() => Promise.resolve(state.answers.shift() ?? false)),
+  confirm: vi.fn(async () => {
+    const step = state.meanwhile;
+    state.meanwhile = undefined;
+    await step?.();
+    return state.answers.shift() ?? false;
+  }),
   input: vi.fn(),
 }));
 
@@ -67,5 +74,24 @@ describe("editWithConfirmation", () => {
     expect(result?.neighbors).toContainEqual({ kind: "delete", id: two.id });
     const rows = await listSlots(database.db, { from: at(0), to: at(23) });
     expect(rows.map((r) => r.id)).not.toContain(two.id);
+  });
+
+  it("asks again when another covered slot appears in between", async () => {
+    const { two, three } = await threeSlots();
+    let late = 0;
+    state.meanwhile = async () => {
+      const { inserted } = await insertSlot(
+        database.db,
+        at(10, 50),
+        at(10, 55),
+      );
+      late = inserted.id;
+    };
+    state.answers = [true, true];
+    await editWithConfirmation(three.id, { startedAt: at(10, 45) });
+    const rows = await listSlots(database.db, { from: at(0), to: at(23) });
+    expect(late).not.toBe(0);
+    expect(rows.map((r) => r.id)).not.toContain(two.id);
+    expect(rows.map((r) => r.id)).not.toContain(late);
   });
 });
