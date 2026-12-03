@@ -62,26 +62,33 @@ export function endsNextDay(draft: Pick<SlotDraft, "start" | "end">): boolean {
 
 /**
  * The problem that keeps a draft from being saved, or `null` when it can
- * be saved. A running slot needs only a start, and that start must not be
- * after `now`; `startDay` is the day the slot starts on, so a slot that
- * runs since yesterday stays valid after midnight. An end before the
- * start counts as the next day.
+ * be saved. A draft without end runs; that needs `mayRun`, and its start
+ * must not be after `now`. `startDay` is the day the slot starts on, so a
+ * slot that runs since yesterday stays valid after midnight. An end before
+ * the start counts as the next day.
  */
 export function checkDraft(
   draft: Pick<SlotDraft, "start" | "end">,
-  isRunning: boolean,
+  mayRun: boolean,
   now: Date,
   startDay: Date = now,
 ): DraftProblem | null {
-  if (!draft.start || (!isRunning && !draft.end)) return "missingTime";
-  if (isRunning) {
-    const start = new Date(startDay);
-    start.setHours(draft.start.hour, draft.start.minute, 0, 0);
-    if (start.getTime() > now.getTime()) return "startAfterNow";
+  if (!draft.start || (!mayRun && !draft.end)) return "missingTime";
+  if (!draft.end) {
+    if (draftStart(draft.start, startDay).getTime() > now.getTime())
+      return "startAfterNow";
+    return null;
   }
-  if (draft.end && toMinutes(draft.end) === toMinutes(draft.start))
+  if (toMinutes(draft.end) === toMinutes(draft.start))
     return "endNotAfterStart";
   return null;
+}
+
+/** The start of a draft as a date on `startDay`. */
+export function draftStart(start: ClockTime, startDay: Date): Date {
+  const date = new Date(startDay);
+  date.setHours(start.hour, start.minute, 0, 0);
+  return date;
 }
 
 /**

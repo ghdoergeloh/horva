@@ -19,6 +19,8 @@ import { SlotTable } from "@horva/ui/SlotTable";
 import { WorkPeriodList } from "@horva/ui/WorkPeriodList";
 
 import type {
+  NeighborChange,
+  SlotTexts,
   TimelinePeriod,
   TimelineProject,
   TimelineSlot,
@@ -27,6 +29,7 @@ import { client } from "#/lib/orpc.js";
 import { fmt } from "#/lib/timeFormatters.js";
 import {
   draftTimes,
+  mayRun,
   neighborChanges,
   newSlotTimes,
   slotEdit,
@@ -53,6 +56,8 @@ export interface TimelineDayProps {
   allSlots: readonly TimelineSlot[];
   /** All slots that lie on this day, also one from the day before. */
   overlappingSlots: readonly TimelineSlot[];
+  /** All loaded slots, to find the slots a change moves or deletes. */
+  loadedSlots: readonly TimelineSlot[];
   periods: readonly TimelinePeriod[];
   /** Whether the project filter is on; gaps then hide. */
   isFiltered: boolean;
@@ -73,6 +78,83 @@ async function copyText(text: string) {
   await navigator.clipboard.writeText(text);
 }
 
+type T = ReturnType<typeof useTranslation>["t"];
+
+/** The start and end of a slot as clock times; a running slot ends "jetzt". */
+function slotRange(slot: TimelineSlot, t: T) {
+  return {
+    from: fmt(slot.startedAt),
+    to: slot.endedAt ? fmt(slot.endedAt) : t("timeline.now"),
+  };
+}
+
+/** The sentence below the open row about one slot in the way. */
+function neighborNote(change: NeighborChange, t: T, texts: SlotTexts) {
+  const task = slotTitle(change.slot, texts);
+  switch (change.kind) {
+    case "end":
+      return t("timeline.neighborEnd", { task, time: fmt(change.to) });
+    case "start":
+      return t("timeline.neighborStart", { task, time: fmt(change.to) });
+    case "delete":
+      return t("timeline.neighborDelete", {
+        task,
+        ...slotRange(change.slot, t),
+      });
+    case "split":
+      return t("timeline.neighborSplit", {
+        task,
+        endAt: fmt(change.endAt),
+        resumeAt: fmt(change.resumeAt),
+      });
+  }
+}
+
+/** The question whether a save may delete the slots it covers. */
+function CoveredDialog({
+  covered,
+  onClose,
+  texts,
+}: {
+  covered: { slots: TimelineSlot[]; answer: (ok: boolean) => void } | null;
+  onClose: () => void;
+  texts: SlotTexts;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Modal
+      isDismissable
+      isOpen={covered !== null}
+      onOpenChange={(open) => {
+        if (open) return;
+        // After "delete", the answer is already given; this one is ignored.
+        covered?.answer(false);
+        onClose();
+      }}
+    >
+      {covered && (
+        <AlertDialog
+          variant="destructive"
+          title={t("timeline.coveredTitle")}
+          actionLabel={t("timeline.coveredAction")}
+          cancelLabel={t("timeline.slotTable.cancel")}
+          onAction={() => covered.answer(true)}
+        >
+          {t("timeline.coveredText", { count: covered.slots.length })}
+          {covered.slots.map((s) => (
+            <span key={s.id} className="mt-1 block font-mono tabular-nums">
+              {t("timeline.coveredSlot", {
+                ...slotRange(s, t),
+                task: slotTitle(s, texts),
+              })}
+            </span>
+          ))}
+        </AlertDialog>
+      )}
+    </Modal>
+  );
+}
+
 /**
  * The content of an opened day: the slot table to read and edit slots,
  * the time per task, or the work periods to copy.
@@ -84,6 +166,7 @@ export function TimelineDay({
   slots,
   allSlots,
   overlappingSlots,
+  loadedSlots,
   periods,
   isFiltered,
   now,
@@ -102,6 +185,11 @@ export function TimelineDay({
   } | null>(null);
   const [toDelete, setToDelete] = useState<TimelineSlot | null>(null);
   const [deleteFailed, setDeleteFailed] = useState(false);
+  // The question before a save deletes covered slots, and its answer.
+  const [covered, setCovered] = useState<{
+    slots: TimelineSlot[];
+    answer: (ok: boolean) => void;
+  } | null>(null);
   const texts = slotTexts(t);
 
   if (view === "periods")
@@ -138,21 +226,41 @@ export function TimelineDay({
     onEditingChange(next);
   }
 
+  /** Asks whether the covered slots may be deleted. */
+  function confirmCovered(slots: TimelineSlot[]) {
+    return new Promise<boolean>((answer) => setCovered({ slots, answer }));
+  }
+
   async function save(
     values: SlotDraft<TaskPickerKey>,
     target: SlotTableEditing,
   ) {
+    const slot =
+      target.kind === "slot"
+        ? allSlots.find((s) => s.id === target.id)
+        : undefined;
+    const times = draftTimes(
+      values,
+      target.kind === "new" ? target.start : (slot?.startedAt ?? date),
+    );
+    if (!times) return;
+    const coveredSlots = neighborChanges(
+      loadedSlots,
+      times,
+      slot?.id ?? null,
+    ).flatMap((change) => (change.kind === "delete" ? [change.slot] : []));
+    if (coveredSlots.length > 0 && !(await confirmCovered(coveredSlots)))
+      return;
+    const deleteSlotIds = coveredSlots.map((s) => s.id);
     if (target.kind === "slot") {
-      const slot = allSlots.find((s) => s.id === target.id);
       const edit = slot && slotEdit(slot, values);
-      if (edit) await client.slot.edit(edit);
+      if (edit) await client.slot.edit({ ...edit, deleteSlotIds });
     } else {
-      const times = draftTimes(values, target.start);
-      if (!times) return;
       await client.slot.insert({
         startedAt: times.start,
         endedAt: times.end,
         taskId: values.taskId === null ? null : Number(values.taskId),
+        deleteSlotIds,
       });
     }
     await queryClient.invalidateQueries({ queryKey: ["slots"] });
@@ -195,13 +303,8 @@ export function TimelineDay({
       editing?.kind === "new" ? editing.start : (editedSlot?.startedAt ?? date),
     );
   const notes = times
-    ? neighborChanges(allSlots, times, editedSlot?.id ?? null).map((change) =>
-        t(
-          change.field === "endedAt"
-            ? "timeline.neighborEnd"
-            : "timeline.neighborStart",
-          { task: slotTitle(change.slot, texts), time: fmt(change.to) },
-        ),
+    ? neighborChanges(loadedSlots, times, editedSlot?.id ?? null).map(
+        (change) => neighborNote(change, t, texts),
       )
     : [];
 
@@ -240,6 +343,7 @@ export function TimelineDay({
         onDraftChange={(next) => {
           if (editing) setDraft({ editing, draft: next });
         }}
+        canRun={(start) => mayRun(loadedSlots, editedSlot, start, now)}
         editNote={editNote}
         showGaps={!isFiltered}
         projects={projects}
@@ -265,6 +369,11 @@ export function TimelineDay({
           {t("timeline.slotTable.addSlot")}
         </Button>
       )}
+      <CoveredDialog
+        covered={covered}
+        onClose={() => setCovered(null)}
+        texts={texts}
+      />
       <Modal
         isDismissable
         isOpen={toDelete !== null}

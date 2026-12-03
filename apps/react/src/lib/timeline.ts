@@ -244,50 +244,85 @@ export function slotEdit(
       b !== null &&
       Math.floor(a.getTime() / MINUTE) === Math.floor(b.getTime() / MINUTE));
   if (!same(times.start, slot.startedAt)) edit.startedAt = times.start;
-  // A running slot keeps running: its draft has no end.
-  if (slot.endedAt !== null && !same(times.end, slot.endedAt))
-    edit.endedAt = times.end;
+  // A draft without end runs: it keeps or restarts the slot running.
+  if (!same(times.end, slot.endedAt)) edit.endedAt = times.end;
   const taskId = draft.taskId === null ? null : Number(draft.taskId);
   if (taskId !== slot.taskId) edit.taskId = taskId;
   return Object.keys(edit).length > 1 ? edit : null;
 }
 
-/** A neighbour slot that moves when a draft is saved. */
-export interface NeighborChange {
-  slot: TimelineSlot;
-  field: "startedAt" | "endedAt";
-  to: Date;
-}
+/**
+ * What saving a draft does to another slot in its way, as the API does it
+ * (`planSlotChange` in `@horva/core`):
+ *
+ * - `end`: the slot before ends at the new start.
+ * - `start`: the slot after starts at the new end.
+ * - `delete`: the new times cover the slot; it is deleted after a question.
+ * - `split`: the slot holds the new times; it ends at the new start and
+ *   goes on at the new end.
+ */
+export type NeighborChange =
+  | { kind: "end"; slot: TimelineSlot; to: Date }
+  | { kind: "start"; slot: TimelineSlot; to: Date }
+  | { kind: "delete"; slot: TimelineSlot }
+  | { kind: "split"; slot: TimelineSlot; endAt: Date; resumeAt: Date };
 
 /**
- * The neighbours that the API moves when the draft is saved, so the row
- * can say so before. The API ends the slot before at the new start, and
- * starts the slot after at the new end, when they overlap.
+ * The slots that move, split or go away when the draft is saved, sorted by
+ * start, so the row can say so before. `times.end: null` runs.
  */
 export function neighborChanges(
-  daySlots: readonly TimelineSlot[],
+  slots: readonly TimelineSlot[],
   times: { start: Date; end: Date | null },
   slotId: number | null,
 ): NeighborChange[] {
-  const others = [...daySlots]
+  const start = times.start.getTime();
+  const end = times.end?.getTime() ?? Infinity;
+  const changes: NeighborChange[] = [];
+  const others = slots
     .filter((s) => s.id !== slotId)
     .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime());
-  const self = daySlots.find((s) => s.id === slotId);
-  const anchor = self?.startedAt ?? times.start;
-  const changes: NeighborChange[] = [];
-  const before = others.filter((s) => s.startedAt < anchor).at(-1);
-  if (before?.endedAt && times.start < before.endedAt)
-    changes.push({ slot: before, field: "endedAt", to: times.start });
-  const after = others.find((s) => s.startedAt >= anchor);
-  if (after && times.end && times.end > after.startedAt)
-    changes.push({ slot: after, field: "startedAt", to: times.end });
+  for (const slot of others) {
+    const slotStart = slot.startedAt.getTime();
+    const slotEnd = slot.endedAt?.getTime() ?? Infinity;
+    if (slotStart >= end || slotEnd <= start) continue;
+    const before = slotStart < start;
+    const after = slotEnd > end;
+    if (before && after && times.end)
+      changes.push({
+        kind: "split",
+        slot,
+        endAt: times.start,
+        resumeAt: times.end,
+      });
+    else if (before) changes.push({ kind: "end", slot, to: times.start });
+    else if (after && times.end)
+      changes.push({ kind: "start", slot, to: times.end });
+    else changes.push({ kind: "delete", slot });
+  }
   return changes;
 }
 
 /**
+ * Whether a draft may run (have no end) when it starts at `start`: the
+ * slot runs already, or the draft starts today, not after `now`, and after
+ * every other slot.
+ */
+export function mayRun(
+  slots: readonly TimelineSlot[],
+  slot: TimelineSlot | undefined,
+  start: Date,
+  now: Date,
+): boolean {
+  if (slot && slot.endedAt === null) return true;
+  if (start > now || dayKey(start) !== dayKey(now)) return false;
+  return slots.every((s) => s.id === slot?.id || s.startedAt < start);
+}
+
+/**
  * The times offered for a new slot on a day without a free gap: after the
- * last finished slot, or 09:00–10:00 on an empty day, and never after
- * `now`. `daySlots` are all slots that lie on the day, also one from the
+ * last finished slot, or 09:00–10:00 on an empty day (before 09:00: the
+ * last half hour), and never after `now`. `daySlots` are all slots that lie on the day, also one from the
  * day before. `null` when a slot runs on that day, when the offer would
  * start at or after `now`, or when the day has no room left.
  */
@@ -317,6 +352,10 @@ export function newSlotTimes(
   }
   const cut = new Date(now);
   cut.setSeconds(0, 0);
+  // Before 09:00 an empty day offers the last half hour, for a start that
+  // was missed.
+  if (daySlots.length === 0 && start >= cut && cut > midnight)
+    start = new Date(Math.max(midnight.getTime(), cut.getTime() - 30 * MINUTE));
   if (start >= cut) return null;
   if (end > cut) end = cut;
   return { start, end };

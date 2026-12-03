@@ -241,6 +241,7 @@ function Timeline() {
                   slots={slotsStartingOn(visibleSlots, day.date)}
                   allSlots={slotsStartingOn(allSlots, day.date)}
                   overlappingSlots={slotsOverlapping(allSlots, day.date, now)}
+                  loadedSlots={allSlots}
                   periods={periodsOverlapping(periods, day.date, now)}
                   isFiltered={filter !== null}
                   now={now}

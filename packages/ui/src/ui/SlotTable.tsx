@@ -26,6 +26,7 @@ import {
   checkDraft,
   clockOf,
   draftMinutes,
+  draftStart,
   endsNextDay,
   withGaps,
 } from "./SlotTableModel";
@@ -80,6 +81,8 @@ export interface SlotTableLabels {
   saveFailed: string;
   /** After an end on the day after the start. */
   nextDay: string;
+  /** The button that removes the end, so the slot runs. */
+  keepRunning: string;
 }
 
 const defaultLabels: SlotTableLabels = {
@@ -105,6 +108,7 @@ const defaultLabels: SlotTableLabels = {
   startAfterNow: "Der Start liegt in der Zukunft.",
   saveFailed: "Speichern fehlgeschlagen. Erneut versuchen?",
   nextDay: "+1 Tag",
+  keepRunning: "Läuft noch",
 };
 
 export interface SlotTableProps {
@@ -129,6 +133,11 @@ export interface SlotTableProps {
   ) => void | Promise<void>;
   /** Called on each change of the draft, for example to find a neighbour to adjust. */
   onDraftChange?: (draft: SlotDraft<TaskPickerKey>) => void;
+  /**
+   * Whether the open row may run (have no end) when it starts at `start`.
+   * Without it, only a running slot may keep running.
+   */
+  canRun?: (start: Date) => boolean;
   /** A note below the open row, such as which neighbour slot moves. */
   editNote?: React.ReactNode;
   /** An error from saving, shown below the open row. */
@@ -168,7 +177,6 @@ const fromTime = (time: Time | null): ClockTime | null =>
 
 interface EditRowProps {
   initial: SlotDraft<TaskPickerKey>;
-  isRunning: boolean;
   now: Date;
   /** The day the slot starts on. */
   startDay: Date;
@@ -185,7 +193,6 @@ interface EditRowProps {
  */
 function EditRow({
   initial,
-  isRunning,
   now,
   startDay,
   editing,
@@ -224,9 +231,16 @@ function EditRow({
     onDraftChange?.(next);
   }
 
+  // A running slot may keep running unless the app says otherwise.
+  const mayRun = draft.start
+    ? (props.canRun?.(draftStart(draft.start, startDay)) ??
+      initial.end === null)
+    : initial.end === null;
+  const isRunning = mayRun && draft.end === null;
+
   async function save() {
     if (saving) return;
-    const found = checkDraft(draft, isRunning, now, startDay);
+    const found = checkDraft(draft, mayRun, now, startDay);
     setProblem(found);
     setFailed(false);
     if (found) return;
@@ -299,21 +313,26 @@ function EditRow({
             }
             className="w-20"
           />
-          {isRunning ? (
-            <LiveBadge className="w-20 justify-center">{labels.now}</LiveBadge>
-          ) : (
-            <TimeField
-              aria-label={labels.end}
-              hourCycle={24}
-              shouldForceLeadingZeros
-              value={toTime(draft.end)}
-              onChange={(value) => update({ end: fromTime(value) })}
-              isInvalid={
-                problem !== null &&
-                (!draft.end || problem === "endNotAfterStart")
-              }
-              className="w-20"
-            />
+          <TimeField
+            aria-label={labels.end}
+            hourCycle={24}
+            shouldForceLeadingZeros
+            value={toTime(draft.end)}
+            onChange={(value) => update({ end: fromTime(value) })}
+            isInvalid={
+              problem !== null && (!draft.end || problem === "endNotAfterStart")
+            }
+            className="w-20"
+          />
+          {isRunning && <LiveBadge>{labels.now}</LiveBadge>}
+          {mayRun && draft.end !== null && (
+            <Button
+              variant="quiet"
+              size="sm"
+              onPress={() => update({ end: null })}
+            >
+              {labels.keepRunning}
+            </Button>
           )}
           {draft.endNextDay && (
             <span className="text-caption font-medium">{labels.nextDay}</span>
@@ -628,7 +647,6 @@ export function SlotTable(props: SlotTableProps) {
                     endNextDay: false,
                     taskId: null,
                   }}
-                  isRunning={false}
                   now={now}
                   startDay={row.start}
                   editing={editing}
@@ -649,7 +667,6 @@ export function SlotTable(props: SlotTableProps) {
                         slot.end !== null && !isSameDay(slot.start, slot.end),
                       taskId: slot.taskId,
                     }}
-                    isRunning={slot.end === null}
                     now={now}
                     startDay={slot.start}
                     editing={editing}

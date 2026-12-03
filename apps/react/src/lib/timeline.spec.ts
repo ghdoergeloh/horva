@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { TimelinePeriod, TimelineSlot } from "./timeline";
 import {
   draftTimes,
+  mayRun,
   neighborChanges,
   newSlotTimes,
   periodsOverlapping,
@@ -254,6 +255,24 @@ describe("slotEdit", () => {
     });
   });
 
+  it("ends a running slot", () => {
+    const running = slot(at("11:00"), null, docs);
+    expect(
+      slotEdit(running, {
+        ...draft,
+        start: { hour: 11, minute: 0 },
+        end: { hour: 11, minute: 30 },
+      }),
+    ).toEqual({ id: running.id, endedAt: at("11:30") });
+  });
+
+  it("lets a finished slot run again", () => {
+    expect(slotEdit(finished, { ...draft, end: null })).toEqual({
+      id: finished.id,
+      endedAt: null,
+    });
+  });
+
   it("keeps a running slot running", () => {
     const running = slot(at("11:00"), null, docs);
     expect(
@@ -284,13 +303,13 @@ describe("neighborChanges", () => {
   it("moves the end of the slot before an earlier start", () => {
     expect(
       neighborChanges(day, { start: at("9:45"), end: at("11:00") }, second.id),
-    ).toEqual([{ slot: first, field: "endedAt", to: at("9:45") }]);
+    ).toEqual([{ kind: "end", slot: first, to: at("9:45") }]);
   });
 
   it("moves the start of the slot after a later end", () => {
     expect(
       neighborChanges(day, { start: at("10:00"), end: at("11:10") }, second.id),
-    ).toEqual([{ slot: third, field: "startedAt", to: at("11:10") }]);
+    ).toEqual([{ kind: "start", slot: third, to: at("11:10") }]);
   });
 
   it("finds nothing when the slot stays inside its gap", () => {
@@ -304,9 +323,51 @@ describe("neighborChanges", () => {
     expect(
       neighborChanges(gappy, { start: at("9:50"), end: at("11:05") }, null),
     ).toEqual([
-      { slot: first, field: "endedAt", to: at("9:50") },
-      { slot: third, field: "startedAt", to: at("11:05") },
+      { kind: "end", slot: first, to: at("9:50") },
+      { kind: "start", slot: third, to: at("11:05") },
     ]);
+  });
+
+  it("deletes a covered slot and moves the one behind it", () => {
+    expect(
+      neighborChanges(day, { start: at("9:45"), end: at("12:00") }, third.id),
+    ).toEqual([
+      { kind: "end", slot: first, to: at("9:45") },
+      { kind: "delete", slot: second },
+    ]);
+  });
+
+  it("splits a slot that holds the new times", () => {
+    expect(
+      neighborChanges(day, { start: at("10:20"), end: at("10:30") }, null),
+    ).toEqual([
+      {
+        kind: "split",
+        slot: second,
+        endAt: at("10:20"),
+        resumeAt: at("10:30"),
+      },
+    ]);
+  });
+});
+
+describe("mayRun", () => {
+  const first = slot(at("9:00"), at("10:00"), docs);
+  const now = at("11:00");
+
+  it("lets a new slot after every other slot of today run", () => {
+    expect(mayRun([first], undefined, at("10:55"), now)).toBe(true);
+    expect(mayRun([first], undefined, at("8:55"), now)).toBe(false);
+  });
+
+  it("refuses a start after now or on another day", () => {
+    expect(mayRun([], undefined, at("11:05"), now)).toBe(false);
+    expect(mayRun([], undefined, at("10:00", 7), now)).toBe(false);
+  });
+
+  it("lets a running slot keep running", () => {
+    const running = slot(at("10:00", 7), null, docs);
+    expect(mayRun([first, running], running, at("10:00", 7), now)).toBe(true);
   });
 });
 
@@ -322,8 +383,19 @@ describe("newSlotTimes", () => {
   });
 
   it("offers nothing that starts in the future", () => {
-    expect(newSlotTimes([], at("0:00"), at("7:30"))).toBeNull();
     expect(newSlotTimes([], at("0:00", 9), at("12:00"))).toBeNull();
+    expect(newSlotTimes([], at("0:00"), at("0:00"))).toBeNull();
+  });
+
+  it("offers the last half hour on an empty day before 09:00", () => {
+    expect(newSlotTimes([], at("0:00"), at("7:30"))).toEqual({
+      start: at("7:00"),
+      end: at("7:30"),
+    });
+    expect(newSlotTimes([], at("0:00"), at("0:10"))).toEqual({
+      start: at("0:00"),
+      end: at("0:10"),
+    });
   });
 
   it("offers half an hour after the last finished slot", () => {

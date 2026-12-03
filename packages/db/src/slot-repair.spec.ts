@@ -12,6 +12,13 @@ afterEach(async () => {
   await database?.close();
 });
 
+/** The only or first row; fails the test when there is none. */
+function first<T>(rows: T[]): T {
+  const [row] = rows;
+  if (row === undefined) throw new Error("no row");
+  return row;
+}
+
 const at = (time: string) => new Date(`2026-12-01T${time}:00`);
 
 /** A database as before migration 0006, holding `slots`. */
@@ -80,7 +87,7 @@ describe("migration 0006: slot integrity", () => {
 
   it("lets a transaction move slots in any order", async () => {
     database = await createTestDatabase();
-    const [a, b] = await database.db
+    const rows = await database.db
       .insert(slot)
       .values([
         { startedAt: at("10:00"), endedAt: at("11:00") },
@@ -91,11 +98,11 @@ describe("migration 0006: slot integrity", () => {
       await tx
         .update(slot)
         .set({ startedAt: at("10:30") })
-        .where(eq(slot.id, b!.id));
+        .where(eq(slot.id, first(rows.slice(1)).id));
       await tx
         .update(slot)
         .set({ endedAt: at("10:30") })
-        .where(eq(slot.id, a!.id));
+        .where(eq(slot.id, first(rows).id));
     });
   });
 });
@@ -142,22 +149,23 @@ describe("previewSlotRepair", () => {
 
   it("names the task of a slot", async () => {
     database = await createTestDatabase();
-    const [p] = await database.db
-      .insert(project)
-      .values({ name: "P" })
-      .returning();
-    const [t] = await database.db
-      .insert(task)
-      .values({ name: "Write", projectId: p!.id })
-      .returning();
+    const p = first(
+      await database.db.insert(project).values({ name: "P" }).returning(),
+    );
+    const t = first(
+      await database.db
+        .insert(task)
+        .values({ name: "Write", projectId: p.id })
+        .returning(),
+    );
     const db = database;
     await db.pg.exec(`
       ALTER TABLE "slot" DROP CONSTRAINT "slot_no_overlap";
       ALTER TABLE "slot" DROP CONSTRAINT "slot_end_after_start";
     `);
     await db.db.insert(slot).values([
-      { startedAt: at("10:00"), endedAt: at("11:00"), taskId: t!.id },
-      { startedAt: at("10:00"), endedAt: at("11:00"), taskId: t!.id },
+      { startedAt: at("10:00"), endedAt: at("11:00"), taskId: t.id },
+      { startedAt: at("10:00"), endedAt: at("11:00"), taskId: t.id },
     ]);
     const report = await previewSlotRepair(db.db);
     expect(report.deleted.map((s) => s.task)).toEqual(["Write"]);
@@ -168,8 +176,8 @@ describe("previewSlotRepair", () => {
       { start: "10:00", end: "11:00" },
       { start: "10:00", end: "10:30" },
     ]);
-    const [first] = await db.db.select().from(slot).orderBy(slot.id);
+    const oldest = first(await db.db.select().from(slot).orderBy(slot.id));
     const { report } = await slotsAfterMigration(db);
-    expect(report.deleted.map((s) => s.id)).toEqual([first!.id]);
+    expect(report.deleted.map((s) => s.id)).toEqual([oldest.id]);
   });
 });
