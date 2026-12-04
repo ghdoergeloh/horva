@@ -209,6 +209,15 @@
     "loadFailed": "The timeline could not be loaded. Please reload the page.",
     "neighborEnd": "The slot before ({{task}}) will then end at {{time}}.",
     "neighborStart": "The slot after ({{task}}) will then start at {{time}}.",
+    "neighborDelete": "The slot {{from}}–{{to}} ({{task}}) lies fully inside the new times and will be deleted.",
+    "neighborSplit": "The slot {{task}} will be split: it ends at {{endAt}} and goes on at {{resumeAt}}.",
+    "coveredTitle": "Delete covered slots?",
+    "coveredText_one": "The new times cover this slot completely. It will be deleted:",
+    "coveredText_other": "The new times cover these slots completely. They will be deleted:",
+    "coveredSlot": "{{from}}–{{to}} {{task}}",
+    "coveredUnknown_one": "Also one slot that is not shown here.",
+    "coveredUnknown_other": "Also {{count}} slots that are not shown here.",
+    "coveredAction": "Delete and save",
     "deleteSlot": "Delete slot",
     "deleteTitle": "Delete slot?",
     "deleteText": "The slot {{from}}–{{to}} ({{task}}) will be deleted.",
@@ -234,7 +243,8 @@
       "endNotAfterStart": "The end must be after the start.",
       "startAfterNow": "The start is in the future.",
       "saveFailed": "Saving failed. Try again?",
-      "nextDay": "+1 day"
+      "nextDay": "+1 day",
+      "keepRunning": "Still running"
     },
     "periodList": {
       "from": "From",

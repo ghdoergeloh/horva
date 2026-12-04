@@ -5,7 +5,7 @@ import { slot, task, taskLabel } from "@horva/db/schema";
 import type { CreateTask, UpdateTask } from "../schemas/index";
 import { nextOccurrence } from "../utils/rrule";
 import { getDefaultProject } from "./project.service";
-import { stopSlot } from "./slot.service";
+import { lockSlots, roundToMinute, stopSlot } from "./slot.service";
 
 export interface ListTasksOpts {
   projectId?: number;
@@ -252,6 +252,7 @@ export async function deleteTask(db: Database, id: number) {
   if (!existing) throw new Error(`Task #${id} not found`);
 
   return db.transaction(async (tx) => {
+    await lockSlots(tx);
     const affectedSlots = await tx
       .select({ id: slot.id })
       .from(slot)
@@ -262,10 +263,23 @@ export async function deleteTask(db: Database, id: number) {
       .from(slot)
       .where(and(eq(slot.taskId, id), eq(slot.state, "active")));
 
+    // The running slot of the task stops now; finished slots keep their times.
+    const now = roundToMinute(new Date());
+    const running = await tx.query.slot.findFirst({
+      where: and(eq(slot.taskId, id), isNull(slot.endedAt)),
+    });
+    if (running && running.startedAt >= now)
+      await tx.delete(slot).where(eq(slot.id, running.id));
+    else if (running)
+      await tx
+        .update(slot)
+        .set({ endedAt: now })
+        .where(eq(slot.id, running.id));
+
     if (openSlots.length > 0) {
       await tx
         .update(slot)
-        .set({ state: "task_deleted", endedAt: new Date() })
+        .set({ state: "task_deleted" })
         .where(
           and(
             eq(slot.taskId, id),

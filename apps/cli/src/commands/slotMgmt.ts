@@ -8,6 +8,7 @@ import {
   getOpenSlot,
   getSlot,
   listSlots,
+  SlotDeleteNotConfirmedError,
   splitSlot,
 } from "@horva/core";
 
@@ -22,6 +23,31 @@ import {
   sym,
 } from "../lib/display.js";
 import { askChange, pickSlot, pickTask } from "../lib/pickers.js";
+
+/**
+ * Edits a slot; when the change covers whole slots, asks before they are
+ * deleted, again if the slots change in between. `null` when declined.
+ */
+export async function editWithConfirmation(
+  id: number,
+  changes: Parameters<typeof editSlot>[2],
+): Promise<Awaited<ReturnType<typeof editSlot>> | null> {
+  let deleteSlotIds: number[] = [];
+  for (;;) {
+    try {
+      return await editSlot(db, id, changes, { deleteSlotIds });
+    } catch (error) {
+      if (!(error instanceof SlotDeleteNotConfirmedError)) throw error;
+      const ids = error.slotIds.map((n) => `#${String(n)}`).join(", ");
+      const ok = await confirm({
+        message: `The new times cover slot ${ids} completely. Delete it?`,
+        default: false,
+      });
+      if (!ok) return null;
+      deleteSlotIds = [...deleteSlotIds, ...error.slotIds];
+    }
+  }
+}
 
 export function parseTime(timeStr: string, referenceDate?: Date): Date {
   const base = referenceDate ? new Date(referenceDate) : new Date();
@@ -357,7 +383,11 @@ export function registerSlotMgmtCommands(program: Command): void {
             return;
           }
 
-          const result = await editSlot(db, id, changes);
+          const result = await editWithConfirmation(id, changes);
+          if (!result) {
+            console.log("No changes made.");
+            return;
+          }
 
           console.log(`${sym.edited} Slot #${id} updated`);
 
@@ -387,11 +417,17 @@ export function registerSlotMgmtCommands(program: Command): void {
               }
             }
           }
-          if (result.neighborAdjusted) {
-            const n = result.neighborAdjusted;
-            console.log(
-              `${sym.edited} Slot #${n.id} adjusted: ${n.field === "startedAt" ? "start" : "end"} ${formatTime(n.from)} → ${formatTime(n.to)}`,
-            );
+          for (const n of result.neighbors) {
+            if (n.kind === "delete")
+              console.log(`${sym.edited} Slot #${n.id} deleted`);
+            else if (n.kind === "split")
+              console.log(
+                `${sym.edited} Slot #${n.id} split: ends ${formatTime(n.endAt)}, goes on at ${formatTime(n.resumeAt)}`,
+              );
+            else
+              console.log(
+                `${sym.edited} Slot #${n.id} adjusted: ${n.kind} ${n.from ? formatTime(n.from) : "open"} → ${formatTime(n.to)}`,
+              );
           }
           if (changes.taskId !== undefined) {
             const oldTask = current.task

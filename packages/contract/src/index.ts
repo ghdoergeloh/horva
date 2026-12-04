@@ -93,6 +93,40 @@ const taskInSlotSchema = taskFlatSchema.extend({
   taskLabels: z.array(z.object({ label: labelLiteSchema })),
 });
 
+/**
+ * A slot change would delete slots that the caller did not confirm.
+ * `slotIds` names them.
+ */
+const slotConflictErrors = {
+  CONFLICT: {
+    status: 409,
+    data: z.object({ slotIds: z.array(z.number()) }),
+  },
+};
+
+/** What a change of one slot did to another slot in its way. */
+const neighborChangeSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("end"),
+    id: z.number(),
+    from: z.date().nullable(),
+    to: z.date(),
+  }),
+  z.object({
+    kind: z.literal("start"),
+    id: z.number(),
+    from: z.date(),
+    to: z.date(),
+  }),
+  z.object({ kind: z.literal("delete"), id: z.number() }),
+  z.object({
+    kind: z.literal("split"),
+    id: z.number(),
+    endAt: z.date(),
+    resumeAt: z.date(),
+  }),
+]);
+
 // Rich slot: flat fields + (optional) joined task.
 const slotFlatSchema = z.object({
   id: z.number(),
@@ -222,25 +256,21 @@ export const contract = oc.router({
       .output(z.object({ slot: slotSchema })),
     edit: oc
       .route({ method: "PATCH", path: "/slot/{id}" })
+      .errors(slotConflictErrors)
       .input(
         z.object({
           id: z.number(),
           startedAt: z.date().optional(),
           endedAt: z.date().nullable().optional(),
           taskId: z.number().nullable().optional(),
+          /** Slots the change covers completely; they are deleted. */
+          deleteSlotIds: z.array(z.number()).optional(),
         }),
       )
       .output(
         z.object({
           updated: slotSchema,
-          neighborAdjusted: z
-            .object({
-              id: z.number(),
-              field: z.enum(["startedAt", "endedAt"]),
-              from: z.date(),
-              to: z.date(),
-            })
-            .optional(),
+          neighbors: z.array(neighborChangeSchema),
         }),
       ),
     delete: oc
@@ -253,24 +283,20 @@ export const contract = oc.router({
       .output(z.object({ first: slotSchema, second: slotSchema })),
     insert: oc
       .route({ method: "POST", path: "/slots/insert" })
+      .errors(slotConflictErrors)
       .input(
         z.object({
           startedAt: z.date(),
           endedAt: z.date().nullable().optional(),
           taskId: z.number().nullable().optional(),
+          /** Slots the change covers completely; they are deleted. */
+          deleteSlotIds: z.array(z.number()).optional(),
         }),
       )
       .output(
         z.object({
           inserted: slotSchema,
-          neighborAdjusted: z
-            .object({
-              id: z.number(),
-              field: z.enum(["startedAt", "endedAt"]),
-              from: z.date(),
-              to: z.date(),
-            })
-            .optional(),
+          neighbors: z.array(neighborChangeSchema),
         }),
       ),
   }),

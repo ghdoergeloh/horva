@@ -170,6 +170,69 @@ export const Running: Story = {
   },
 };
 
+const running = thursday.at(-1);
+
+/**
+ * A running slot in edit mode: the end is empty and the row says "jetzt".
+ * An end stops the slot.
+ */
+export const EditRunningSlot: Story = {
+  args: {
+    slots: thursday,
+    now,
+    editing: { kind: "slot", id: running?.id ?? 0 },
+  },
+  play: async ({ canvasElement, args }) => {
+    clearAllMocks();
+    const canvas = within(canvasElement);
+    await expect(canvas.getByText("jetzt")).toBeVisible();
+    await typeEnd(canvasElement, "11", "30");
+    await expect(canvas.queryByText("jetzt")).toBe(null);
+    await userEvent.click(canvas.getByRole("button", { name: "Speichern" }));
+    await expect(args.onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ end: { hour: 11, minute: 30 } }),
+      { kind: "slot", id: running?.id },
+    );
+  },
+  parameters: { screenshot: false },
+};
+
+/**
+ * A new slot may run when the app allows it: "Läuft noch" removes the end,
+ * for example after forgetting to start the timer.
+ */
+export const NewRunningSlot: Story = {
+  args: {
+    slots: thursday.slice(0, 2),
+    now,
+    canRun: () => true,
+    editing: { kind: "new", start: at(8, "10:05"), end: at(8, "10:35") },
+  },
+  play: async ({ canvasElement, args }) => {
+    clearAllMocks();
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: "Läuft noch" }));
+    await expect(canvas.getByText("jetzt")).toBeVisible();
+    await userEvent.click(canvas.getByRole("button", { name: "Speichern" }));
+    await expect(args.onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ start: { hour: 10, minute: 5 }, end: null }),
+      expect.objectContaining({ kind: "new" }),
+    );
+  },
+  parameters: { screenshot: false },
+};
+
+/** Without the permission of the app, a new slot needs an end. */
+export const NewSlotNeedsEnd: Story = {
+  args: { editing: { kind: "new", ...lunch } },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).queryByRole("button", { name: "Läuft noch" }),
+    ).toBe(null);
+  },
+  parameters: { screenshot: false },
+};
+
 /** A day without slots. */
 export const Empty: Story = { args: { slots: [] } };
 

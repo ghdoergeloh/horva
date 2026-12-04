@@ -92,6 +92,16 @@ describe("checkDraft", () => {
     ).toBe(null);
   });
 
+  it("checks no start against now when the draft has an end", () => {
+    expect(
+      checkDraft(
+        { start: { hour: 12, minute: 0 }, end: { hour: 13, minute: 0 } },
+        true,
+        now,
+      ),
+    ).toBe(null);
+  });
+
   it("refuses a start after now for a running slot", () => {
     expect(
       checkDraft({ start: { hour: 12, minute: 0 }, end: null }, true, now),

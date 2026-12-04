@@ -72,7 +72,11 @@ async function fill(db: Database): Promise<void> {
   const taskId = t?.id ?? 0;
   await db.insert(taskLabel).values({ taskId, labelId: l?.id ?? 0 });
   await db.insert(taskMocoMapping).values({ taskId, mocoTaskId: 7 });
-  await db.insert(slot).values({ startedAt: now, endedAt: now, taskId });
+  await db.insert(slot).values({
+    startedAt: now,
+    endedAt: new Date(now.getTime() + 60_000),
+    taskId,
+  });
 }
 
 const tables = {

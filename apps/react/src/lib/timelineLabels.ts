@@ -76,6 +76,7 @@ export function slotTableLabels(t: TFunction): SlotTableLabels {
     startAfterNow: t(`${k}.startAfterNow`),
     saveFailed: t(`${k}.saveFailed`),
     nextDay: t(`${k}.nextDay`),
+    keepRunning: t(`${k}.keepRunning`),
   };
 }
 

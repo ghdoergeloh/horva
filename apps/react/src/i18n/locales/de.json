@@ -209,6 +209,15 @@
     "loadFailed": "Die Zeitleiste konnte nicht geladen werden. Bitte die Seite neu laden.",
     "neighborEnd": "Der Slot davor ({{task}}) endet dann um {{time}}.",
     "neighborStart": "Der Slot danach ({{task}}) beginnt dann um {{time}}.",
+    "neighborDelete": "Der Slot {{from}}–{{to}} ({{task}}) liegt ganz in den neuen Zeiten und wird gelöscht.",
+    "neighborSplit": "Der Slot {{task}} wird geteilt: Er endet um {{endAt}} und geht um {{resumeAt}} weiter.",
+    "coveredTitle": "Überdeckte Slots löschen?",
+    "coveredText_one": "Die neuen Zeiten überdecken diesen Slot ganz. Er wird gelöscht:",
+    "coveredText_other": "Die neuen Zeiten überdecken diese Slots ganz. Sie werden gelöscht:",
+    "coveredSlot": "{{from}}–{{to}} {{task}}",
+    "coveredUnknown_one": "Dazu ein Slot, der hier nicht angezeigt wird.",
+    "coveredUnknown_other": "Dazu {{count}} Slots, die hier nicht angezeigt werden.",
+    "coveredAction": "Löschen und speichern",
     "deleteSlot": "Slot löschen",
     "deleteTitle": "Slot löschen?",
     "deleteText": "Der Slot {{from}}–{{to}} ({{task}}) wird gelöscht.",
@@ -234,7 +243,8 @@
       "endNotAfterStart": "Das Ende muss nach dem Start liegen.",
       "startAfterNow": "Der Start liegt in der Zukunft.",
       "saveFailed": "Speichern fehlgeschlagen. Erneut versuchen?",
-      "nextDay": "+1 Tag"
+      "nextDay": "+1 Tag",
+      "keepRunning": "Läuft noch"
     },
     "periodList": {
       "from": "Von",

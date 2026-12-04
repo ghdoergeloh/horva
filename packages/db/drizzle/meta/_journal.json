@@ -43,6 +43,13 @@
       "when": 1791459360742,
       "tag": "0005_project_color_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796314628019,
+      "tag": "0006_slot_integrity",
+      "breakpoints": true
     }
   ]
 }

@@ -89,11 +89,12 @@ interface EditInput {
   startedAt?: Date;
   endedAt?: Date | null;
   taskId?: number | null;
+  deleteSlotIds?: number[];
 }
 
 export async function edit({ input, context }: HandlerArgs<EditInput>) {
-  const { id, ...rest } = input;
-  return editSlot(context.db, id, rest);
+  const { id, deleteSlotIds, ...changes } = input;
+  return editSlot(context.db, id, changes, { deleteSlotIds });
 }
 
 interface IdInput {
@@ -123,8 +124,11 @@ interface InsertInput {
   startedAt: Date;
   endedAt?: Date | null;
   taskId?: number | null;
+  deleteSlotIds?: number[];
 }
 
 export async function insert({ input, context }: HandlerArgs<InsertInput>) {
-  return insertSlot(context.db, input.startedAt, input.endedAt, input.taskId);
+  return insertSlot(context.db, input.startedAt, input.endedAt, input.taskId, {
+    deleteSlotIds: input.deleteSlotIds,
+  });
 }

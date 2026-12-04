@@ -129,18 +129,30 @@ export const taskMocoMapping = pgTable("task_moco_mapping", {
   mocoTaskId: integer("moco_task_id").notNull(),
 });
 
-export const slot = pgTable("slot", {
-  id: integer("id")
-    .primaryKey()
-    .default(sql`nextval('slot_id_seq')`),
-  startedAt: timestamp("started_at").notNull(),
-  endedAt: timestamp("ended_at"),
-  taskId: integer("task_id").references(() => task.id, {
-    onDelete: "set null",
-  }),
-  state: slotStateEnum("state").notNull().default("active"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+export const slot = pgTable(
+  "slot",
+  {
+    id: integer("id")
+      .primaryKey()
+      .default(sql`nextval('slot_id_seq')`),
+    startedAt: timestamp("started_at").notNull(),
+    endedAt: timestamp("ended_at"),
+    taskId: integer("task_id").references(() => task.id, {
+      onDelete: "set null",
+    }),
+    state: slotStateEnum("state").notNull().default("active"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [
+    check(
+      "slot_end_after_start",
+      sql`${table.endedAt} IS NULL OR ${table.endedAt} > ${table.startedAt}`,
+    ),
+    // Migration 0006 also adds the exclusion constraint "slot_no_overlap":
+    // no two slots overlap (half-open ranges), and at most one slot runs.
+    // Drizzle cannot describe exclusion constraints.
+  ],
+);
 
 // Relations
 export const projectRelations = relations(project, ({ many }) => ({

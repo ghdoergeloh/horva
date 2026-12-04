@@ -4,8 +4,17 @@ import { contract } from "@horva/contract";
 import { handlers } from "@horva/core";
 
 import type { LocalContext } from "./context.js";
+import { toApiError } from "./api-errors.js";
 
-const base = implement(contract).$context<LocalContext>();
+const base = implement(contract)
+  .$context<LocalContext>()
+  .use(async ({ next }) => {
+    try {
+      return await next();
+    } catch (error) {
+      throw toApiError(error);
+    }
+  });
 
 export const router = base.router({
   user: {

@@ -16,6 +16,8 @@ import {
   getSlot,
   insertSlot,
   listSlots,
+  SlotDeleteNotConfirmedError,
+  SlotRangeError,
   splitSlot,
   startSlot,
   stopSlot,
@@ -74,6 +76,31 @@ describe("startSlot", () => {
 
     const stillThere = await getSlot(db, first.id);
     expect(stillThere).toBeUndefined();
+  });
+});
+
+describe("startSlot with slots in the way", () => {
+  it("ends a finished slot that overlaps the new start", async () => {
+    const { inserted } = await insertSlot(db, at(7, 30), at(8, 30));
+    await startSlot(db, undefined, at(8));
+    expect((await getSlot(db, inserted.id))?.endedAt).toEqual(at(8));
+  });
+
+  it("refuses a start before a later slot", async () => {
+    await insertSlot(db, at(9), at(10));
+    await expect(startSlot(db, undefined, at(8))).rejects.toBeInstanceOf(
+      SlotRangeError,
+    );
+  });
+
+  it("refuses a start before the running slot", async () => {
+    await startSlot(db, undefined, at(9));
+    await expect(startSlot(db, undefined, at(8))).rejects.toBeInstanceOf(
+      SlotRangeError,
+    );
+    await expect(stopSlot(db, at(8))).rejects.toBeInstanceOf(SlotRangeError);
+    await expect(doneSlot(db, at(8))).rejects.toBeInstanceOf(SlotRangeError);
+    expect((await getOpenSlot(db))?.startedAt).toEqual(at(9));
   });
 });
 
@@ -168,17 +195,14 @@ describe("editSlot", () => {
     const { inserted: first } = await insertSlot(db, at(9), at(10));
     const { inserted: second } = await insertSlot(db, at(10), at(11));
 
-    const { updated, neighborAdjusted } = await editSlot(db, first.id, {
+    const { updated, neighbors } = await editSlot(db, first.id, {
       endedAt: at(10, 30),
     });
 
     expect(updated.endedAt).toEqual(at(10, 30));
-    expect(neighborAdjusted).toEqual({
-      id: second.id,
-      field: "startedAt",
-      from: at(10),
-      to: at(10, 30),
-    });
+    expect(neighbors).toEqual([
+      { kind: "start", id: second.id, from: at(10), to: at(10, 30) },
+    ]);
     const reloadedSecond = await getSlot(db, second.id);
     expect(reloadedSecond?.startedAt).toEqual(at(10, 30));
   });
@@ -187,18 +211,90 @@ describe("editSlot", () => {
     const { inserted: first } = await insertSlot(db, at(9), at(10));
     const { inserted: second } = await insertSlot(db, at(10), at(11));
 
-    const { neighborAdjusted } = await editSlot(db, second.id, {
+    const { neighbors } = await editSlot(db, second.id, {
       startedAt: at(9, 30),
     });
 
-    expect(neighborAdjusted).toEqual({
-      id: first.id,
-      field: "endedAt",
-      from: at(10),
-      to: at(9, 30),
-    });
+    expect(neighbors).toEqual([
+      { kind: "end", id: first.id, from: at(10), to: at(9, 30) },
+    ]);
     const reloadedFirst = await getSlot(db, first.id);
     expect(reloadedFirst?.endedAt).toEqual(at(9, 30));
+  });
+
+  describe("a new start that covers a whole slot before", () => {
+    // 1: 10:00–11:00, 2: 11:00–11:15, 3: 11:15–12:00; 3 now starts 10:45.
+    async function threeSlots() {
+      const { inserted: one } = await insertSlot(db, at(10), at(11));
+      const { inserted: two } = await insertSlot(db, at(11), at(11, 15));
+      const { inserted: three } = await insertSlot(db, at(11, 15), at(12));
+      return { one, two, three };
+    }
+
+    it("changes nothing without the confirmation", async () => {
+      const { one, two, three } = await threeSlots();
+      const error = await editSlot(db, three.id, {
+        startedAt: at(10, 45),
+      }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(SlotDeleteNotConfirmedError);
+      expect((error as SlotDeleteNotConfirmedError).slotIds).toEqual([two.id]);
+      const rows = await listSlots(db, { from: at(0), to: at(23) });
+      expect(rows.map((r) => [r.id, r.startedAt, r.endedAt])).toEqual([
+        [one.id, at(10), at(11)],
+        [two.id, at(11), at(11, 15)],
+        [three.id, at(11, 15), at(12)],
+      ]);
+    });
+
+    it("deletes the covered slot and shortens the next one", async () => {
+      const { one, two, three } = await threeSlots();
+      const { neighbors } = await editSlot(
+        db,
+        three.id,
+        { startedAt: at(10, 45) },
+        { deleteSlotIds: [two.id] },
+      );
+      expect(neighbors).toEqual([
+        { kind: "end", id: one.id, from: at(11), to: at(10, 45) },
+        { kind: "delete", id: two.id },
+      ]);
+      const rows = await listSlots(db, { from: at(0), to: at(23) });
+      expect(rows.map((r) => [r.id, r.startedAt, r.endedAt])).toEqual([
+        [one.id, at(10), at(10, 45)],
+        [three.id, at(10, 45), at(12)],
+      ]);
+    });
+  });
+
+  it("splits a slot that holds the new times", async () => {
+    const task = await taskFixture();
+    const { inserted: outer } = await insertSlot(db, at(10), at(11), task.id);
+    const { inserted: inner } = await insertSlot(db, at(12), at(12, 30));
+    await editSlot(db, inner.id, {
+      startedAt: at(10, 20),
+      endedAt: at(10, 30),
+    });
+    const rows = await listSlots(db, { from: at(0), to: at(23) });
+    expect(rows.map((r) => [r.startedAt, r.endedAt, r.taskId])).toEqual([
+      [at(10), at(10, 20), task.id],
+      [at(10, 20), at(10, 30), null],
+      [at(10, 30), at(11), task.id],
+    ]);
+    expect(rows[0]?.id).toBe(outer.id);
+  });
+
+  it("ends a running slot at a given time", async () => {
+    const { newSlot } = await startSlot(db, undefined, at(9));
+    const { updated } = await editSlot(db, newSlot.id, { endedAt: at(10) });
+    expect(updated.endedAt).toEqual(at(10));
+    expect(await getOpenSlot(db)).toBeUndefined();
+  });
+
+  it("rejects an end at or before the start", async () => {
+    const { inserted } = await insertSlot(db, at(9), at(10));
+    await expect(editSlot(db, inserted.id, { endedAt: at(8) })).rejects.toThrow(
+      "endedAt must be after startedAt",
+    );
   });
 
   it("restores active/no_task state when reopening a slot", async () => {
@@ -221,35 +317,54 @@ describe("insertSlot", () => {
   });
 
   it("inserts into an empty day without adjusting anything", async () => {
-    const { inserted, neighborAdjusted } = await insertSlot(db, at(9), at(10));
+    const { inserted, neighbors } = await insertSlot(db, at(9), at(10));
     expect(inserted.startedAt).toEqual(at(9));
-    expect(neighborAdjusted).toBeUndefined();
+    expect(neighbors).toEqual([]);
   });
 
   it("shortens the previous slot when the new one overlaps its end", async () => {
     const { inserted: prev } = await insertSlot(db, at(8), at(10));
-    const { neighborAdjusted } = await insertSlot(db, at(9), at(11));
+    const { neighbors } = await insertSlot(db, at(9), at(11));
 
-    expect(neighborAdjusted).toEqual({
-      id: prev.id,
-      field: "endedAt",
-      from: at(10),
-      to: at(9),
-    });
+    expect(neighbors).toEqual([
+      { kind: "end", id: prev.id, from: at(10), to: at(9) },
+    ]);
     expect((await getSlot(db, prev.id))?.endedAt).toEqual(at(9));
   });
 
   it("pushes the next slot's start when the new one overlaps its start", async () => {
     const { inserted: next } = await insertSlot(db, at(11), at(12));
-    const { neighborAdjusted } = await insertSlot(db, at(10), at(11, 30));
+    const { neighbors } = await insertSlot(db, at(10), at(11, 30));
 
-    expect(neighborAdjusted).toEqual({
-      id: next.id,
-      field: "startedAt",
-      from: at(11),
-      to: at(11, 30),
-    });
+    expect(neighbors).toEqual([
+      { kind: "start", id: next.id, from: at(11), to: at(11, 30) },
+    ]);
     expect((await getSlot(db, next.id))?.startedAt).toEqual(at(11, 30));
+  });
+
+  it("refuses an exact copy unless the old slot may be deleted", async () => {
+    const { inserted: first } = await insertSlot(db, at(9), at(10));
+    await expect(insertSlot(db, at(9), at(10))).rejects.toBeInstanceOf(
+      SlotDeleteNotConfirmedError,
+    );
+    const rows = await listSlots(db, { from: at(0), to: at(23) });
+    expect(rows.map((r) => r.id)).toEqual([first.id]);
+  });
+
+  it("starts a running slot in the past and ends the one before", async () => {
+    const { newSlot: running } = await startSlot(db, undefined, at(9));
+    const { inserted } = await insertSlot(db, at(10, 55), null, undefined, {
+      now: at(11),
+    });
+    expect(inserted.endedAt).toBeNull();
+    expect((await getSlot(db, running.id))?.endedAt).toEqual(at(10, 55));
+    expect((await getOpenSlot(db))?.id).toBe(inserted.id);
+  });
+
+  it("rejects a running slot that starts in the future", async () => {
+    await expect(
+      insertSlot(db, at(12), null, undefined, { now: at(11) }),
+    ).rejects.toThrow("cannot start in the future");
   });
 });
 
