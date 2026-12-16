@@ -23,6 +23,16 @@ async function rpc<T>(
   return ((await response.json()) as { json: T }).json;
 }
 
+/** Projects and tasks of the current test; deleted after it. */
+const projects: number[] = [];
+const tasks: number[] = [];
+
+test.afterEach(async ({ page }) => {
+  for (const id of tasks.splice(0)) await rpc(page, "task/delete", { id });
+  for (const id of projects.splice(0))
+    await rpc(page, "project/delete", { id });
+});
+
 /** The names of the task cards inside `scope`, top to bottom. */
 async function cardNames(scope: Locator) {
   const cards = await scope.getByRole("group").all();
@@ -38,6 +48,7 @@ test("tasks due now can be sorted, and the task list keeps that order", async ({
     "project/create",
     { name: "Sorting", color: "project-3" },
   );
+  projects.push(project.id);
   // Today at midnight in the time zone of the browser: due now, no time.
   const today = await page.evaluate(() => {
     const date = new Date();
@@ -53,6 +64,7 @@ test("tasks due now can be sorted, and the task list keeps that order", async ({
       [[1, "scheduledAt"]],
     );
     ids.push(task.id);
+    tasks.push(task.id);
   }
   await rpc(page, "task/reorder", { orderedIds: ids });
 
@@ -79,8 +91,15 @@ test("tasks due now can be sorted, and the task list keeps that order", async ({
   const announcement = page.locator("[aria-live]");
   await page.keyboard.press("Space");
   await expect(announcement).toContainText(new RegExp(`item ${first}\\b`));
-  await page.keyboard.press("ArrowDown");
-  await expect(announcement).toContainText(`droppable area ${second}.`);
+  // dnd-kit measures the rows after the pick-up; an arrow before that does
+  // nothing. Press again only when the task still sits on its own place.
+  await expect(async () => {
+    if ((await announcement.textContent())?.includes(`area ${first}.`))
+      await page.keyboard.press("ArrowDown");
+    await expect(announcement).toContainText(`droppable area ${second}.`, {
+      timeout: 500,
+    });
+  }).toPass({ intervals: [500] });
   await page.keyboard.press("Space");
   await expect
     .poll(() => cardNames(dueNow))
@@ -97,7 +116,4 @@ test("tasks due now can be sorted, and the task list keeps that order", async ({
   await expect
     .poll(() => cardNames(taskList))
     .toEqual(["Second", "First", "Third"]);
-
-  for (const id of ids) await rpc(page, "task/delete", { id });
-  await rpc(page, "project/delete", { id: project.id });
 });
