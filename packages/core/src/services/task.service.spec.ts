@@ -20,6 +20,7 @@ import {
   getTask,
   listTasks,
   markTaskDone,
+  mergeOrder,
   planTask,
   reopenTask,
   reorderTasks,
@@ -266,6 +267,50 @@ describe("reorderTasks", () => {
 
     expect((await getTask(db, b.id))?.priority).toBe(1);
     expect((await getTask(db, a.id))?.priority).toBe(2);
+  });
+
+  it("sorts a part of the list and keeps the places of the others", async () => {
+    const proj = await createProjectFixture(db);
+    const [a, b, c, d] = await Promise.all(
+      ["A", "B", "C", "D"].map((name) =>
+        createTaskFixture(db, proj.id, { name }),
+      ),
+    );
+    if (!a || !b || !c || !d) throw new Error("fixtures missing");
+    await reorderTasks(db, [a.id, b.id, c.id, d.id]);
+
+    await reorderTasks(db, [d.id, b.id]);
+
+    const order = (await listTasks(db, { status: "open" })).map((t) => t.name);
+    expect(order).toEqual(["A", "D", "C", "B"]);
+  });
+
+  it("leaves tasks that are not open out of the order", async () => {
+    const proj = await createProjectFixture(db);
+    const a = await createTaskFixture(db, proj.id, { name: "A" });
+    const b = await createTaskFixture(db, proj.id, { name: "B" });
+    const done = await createTaskFixture(db, proj.id, {
+      name: "Done",
+      status: "done",
+    });
+
+    await reorderTasks(db, [done.id, b.id, a.id]);
+
+    expect((await getTask(db, b.id))?.priority).toBe(1);
+    expect((await getTask(db, a.id))?.priority).toBe(2);
+    expect((await getTask(db, done.id))?.priority).toBeNull();
+  });
+});
+
+describe("mergeOrder", () => {
+  it("fills the places of the part in its new order", () => {
+    expect(mergeOrder([1, 2, 3, 4], [4, 2])).toEqual([1, 4, 3, 2]);
+    expect(mergeOrder([1, 2, 3], [3, 2, 1])).toEqual([3, 2, 1]);
+  });
+
+  it("ignores unknown and repeated ids", () => {
+    expect(mergeOrder([1, 2, 3], [9, 3, 1, 3])).toEqual([3, 2, 1]);
+    expect(mergeOrder([1, 2], [])).toEqual([1, 2]);
   });
 });
 

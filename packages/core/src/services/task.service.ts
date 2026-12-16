@@ -313,18 +313,50 @@ export async function deleteTask(db: Database, id: number) {
   });
 }
 
+/**
+ * Puts the given open tasks into this order. They take the places they
+ * already hold among all open tasks, so a part of the list (such as the
+ * tasks due today) can be sorted without moving the others. Every open task
+ * then gets its place as `priority`, starting at 1. Ids of tasks that are
+ * not open are ignored.
+ */
 export async function reorderTasks(db: Database, orderedIds: number[]) {
   if (orderedIds.length === 0) return;
   await db.transaction(async (tx) => {
-    for (let i = 0; i < orderedIds.length; i++) {
-      const id = orderedIds[i];
-      if (id === undefined) continue;
+    const open = await tx.query.task.findMany({
+      columns: { id: true, priority: true },
+      where: eq(task.status, "open"),
+      orderBy: (t, { asc, desc }) => [
+        sql`${t.priority} ASC NULLS LAST`,
+        asc(t.scheduledAt),
+        desc(t.createdAt),
+      ],
+    });
+    const order = mergeOrder(
+      open.map((t) => t.id),
+      orderedIds,
+    );
+    const priorities = new Map(open.map((t) => [t.id, t.priority]));
+    for (const [index, id] of order.entries()) {
+      if (priorities.get(id) === index + 1) continue;
       await tx
         .update(task)
-        .set({ priority: i + 1, updatedAt: new Date() })
+        .set({ priority: index + 1, updatedAt: new Date() })
         .where(eq(task.id, id));
     }
   });
+}
+
+/**
+ * The full order with the places of `part` filled by `part` in its own
+ * order. Ids of `part` that are not in `all` are left out.
+ */
+export function mergeOrder(all: number[], part: number[]): number[] {
+  const inAll = new Set(all);
+  const moved = [...new Set(part)].filter((id) => inAll.has(id));
+  const movedSet = new Set(moved);
+  let next = 0;
+  return all.map((id) => (movedSet.has(id) ? (moved[next++] ?? id) : id));
 }
 
 export async function planTask(db: Database, id: number, date: Date | null) {

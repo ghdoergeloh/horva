@@ -19,7 +19,7 @@ const rawElementsAllowed: Record<string, string> = {
   // dnd-kit needs the pointer events of a plain element on the drag handle;
   // the Button of @horva/ui handles them itself.
   "components/DraggableTask.tsx": "drag handle",
-  "routes/tasks/index.tsx": "drag handle",
+  "components/SortableTask.tsx": "drag handle",
   // Not yet moved to @horva/ui.
   "components/TaskDrawer.tsx": "notes textarea",
 };
