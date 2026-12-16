@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { Dialog } from "react-aria-components";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -23,5 +23,18 @@ describe("Modal", () => {
     expect(warn).not.toHaveBeenCalledWith(
       expect.stringContaining("already wrapped in a ModalOverlay"),
     );
+  });
+
+  it("closes on Escape when it is dismissable", () => {
+    const onOpenChange = vi.fn();
+    render(
+      <Modal isOpen isDismissable onOpenChange={onOpenChange}>
+        <Dialog aria-label="Test">Content</Dialog>
+      </Modal>,
+    );
+    fireEvent.keyDown(screen.getByRole("dialog", { name: "Test" }), {
+      key: "Escape",
+    });
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 });
