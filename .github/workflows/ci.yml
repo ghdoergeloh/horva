@@ -70,7 +70,14 @@ jobs:
         run: pnpm build
 
       - name: Storybook build
-        run: pnpm -F @horva/ui build-storybook --quiet
+        run: |
+          pnpm -F @horva/ui build-storybook --quiet
+          # Storybook still builds when it cannot read the props of a component.
+          test -f packages/ui/storybook-static/manifests/components.json
+          if grep -q '"error"' packages/ui/storybook-static/manifests/components.json; then
+            echo "::error::Storybook could not read the props of a component (see storybook-static/manifests/components.json)"
+            exit 1
+          fi
 
       - name: Unit tests with coverage
         env:
@@ -83,6 +90,7 @@ jobs:
         with:
           name: story-screenshots
           path: packages/ui/.vitest
+          include-hidden-files: true
           retention-days: 7
 
       - name: CRAP score report
@@ -140,7 +148,7 @@ jobs:
         if: >-
           github.event_name == 'pull_request' && steps.cov.outputs.files != '' &&
           github.event.pull_request.head.repo.full_name == github.repository
-        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
+        uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4.0.2
         with:
           path: code-coverage-results.md
 
@@ -198,6 +206,13 @@ jobs:
 
       - name: Playwright (Electron)
         run: xvfb-run --auto-servernum -- pnpm turbo run test:e2e --filter=@horva/electron-app
+
+      # Packs the app, so the overrides under electron-builder are tested
+      # before a release. A tar.gz goes through tar, a plain folder does not.
+      - name: Pack the app
+        run: |
+          pnpm --filter @horva/electron-app run build
+          pnpm --filter @horva/electron-app exec electron-builder --linux tar.gz --publish never
 
   # Builds the image, so a broken Dockerfile is found before the merge.
   image:
@@ -291,9 +306,9 @@ jobs:
           ./actionlint -color
 
       - name: Workflow security (zizmor)
-        uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
-          version: 1.30.1
+          version: 1.33.1
           config: .github/zizmor.yml
           # Print the findings; do not upload them to code scanning.
           advanced-security: false
