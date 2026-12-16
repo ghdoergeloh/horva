@@ -56,7 +56,14 @@ test("tasks due now can be sorted, and the task list keeps that order", async ({
   }
   await rpc(page, "task/reorder", { orderedIds: ids });
 
-  await page.goto("/");
+  // The task list loads first, so the app holds its old order in the cache.
+  const taskList = page.getByRole("main");
+  await page.goto("/tasks");
+  await expect
+    .poll(() => cardNames(taskList))
+    .toEqual(["First", "Second", "Third"]);
+
+  await page.getByRole("link", { name: "Heute", exact: true }).click();
   const dueNow = page.getByRole("region", { name: /Jetzt fällig/ });
   await expect
     .poll(() => cardNames(dueNow))
@@ -79,14 +86,16 @@ test("tasks due now can be sorted, and the task list keeps that order", async ({
     .poll(() => cardNames(dueNow))
     .toEqual(["Second", "First", "Third"]);
 
-  // Saved: the order stays after a reload and shows in the task list.
+  // The task list shows the new order without a reload.
+  await page.getByRole("link", { name: "Aufgaben", exact: true }).click();
+  await expect
+    .poll(() => cardNames(taskList))
+    .toEqual(["Second", "First", "Third"]);
+
+  // Saved: the order stays after a reload.
   await page.reload();
   await expect
-    .poll(() => cardNames(dueNow))
-    .toEqual(["Second", "First", "Third"]);
-  await page.goto("/tasks");
-  await expect
-    .poll(() => cardNames(page.getByRole("main")))
+    .poll(() => cardNames(taskList))
     .toEqual(["Second", "First", "Third"]);
 
   for (const id of ids) await rpc(page, "task/delete", { id });

@@ -7,15 +7,21 @@ import { useTaskDrag } from "#/contexts/TaskDragContext.js";
 import { client } from "#/lib/orpc.js";
 
 /**
- * The local order after the server sent `server`. The local order stays
- * while both hold the same tasks, so a drop is not undone before it is
- * saved; a new or removed task brings back the order of the server.
+ * The order to show. A drop that is still being saved (`pending`) wins
+ * while it holds the same tasks as the server, so it does not jump back
+ * before the save. Otherwise the order of the server wins, also when it
+ * was changed on another screen.
  */
-export function syncOrder(local: number[], server: number[]): number[] {
-  const localSet = new Set(local);
+export function shownOrder(
+  pending: number[] | null,
+  server: number[],
+): number[] {
+  if (!pending) return server;
+  const pendingSet = new Set(pending);
   const sameSet =
-    local.length === server.length && server.every((id) => localSet.has(id));
-  return sameSet ? local : server;
+    pending.length === server.length &&
+    server.every((id) => pendingSet.has(id));
+  return sameSet ? pending : server;
 }
 
 /**
@@ -43,18 +49,16 @@ export function dropOrder(
  */
 export function useSortableTaskOrder(serverOrder: number[]): number[] {
   const queryClient = useQueryClient();
-  const [orderedIds, setOrderedIds] = useState(serverOrder);
-
-  /* oxlint-disable react-hooks/set-state-in-effect */
-  useEffect(() => {
-    setOrderedIds((local) => syncOrder(local, serverOrder));
-  }, [serverOrder]);
-  /* oxlint-enable react-hooks/set-state-in-effect */
+  const [pending, setPending] = useState<number[] | null>(null);
+  const orderedIds = shownOrder(pending, serverOrder);
 
   const reorderMutation = useMutation({
     mutationFn: (ids: number[]) => client.task.reorder({ orderedIds: ids }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["tasks"] });
+    // The drop stays until the lists have loaded the saved order; a later
+    // drop keeps its own pending order.
+    onSettled: async (_data, _error, ids) => {
+      await queryClient.invalidateQueries({ queryKey: ["tasks"] });
+      setPending((current) => (current === ids ? null : current));
     },
   });
 
@@ -73,7 +77,7 @@ export function useSortableTaskOrder(serverOrder: number[]): number[] {
         const { orderedIds: ids, reorderMutation: mutation } = stateRef.current;
         const next = dropOrder(ids, event.active.id, event.over?.id);
         if (!next) return;
-        setOrderedIds(next);
+        setPending(next);
         mutation.mutate(next);
       }),
     [registerReorderHandler],

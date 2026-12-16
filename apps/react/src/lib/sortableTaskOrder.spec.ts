@@ -1,16 +1,21 @@
 import { describe, expect, it } from "vitest";
 
-import { dropOrder, syncOrder } from "./sortableTaskOrder";
+import { dropOrder, shownOrder } from "./sortableTaskOrder";
 
-describe("syncOrder", () => {
-  it("keeps the local order while the tasks are the same", () => {
-    expect(syncOrder([2, 1, 3], [1, 2, 3])).toEqual([2, 1, 3]);
+describe("shownOrder", () => {
+  it("shows a pending drop while the tasks are the same", () => {
+    expect(shownOrder([2, 1, 3], [1, 2, 3])).toEqual([2, 1, 3]);
   });
 
-  it("takes the order of the server when a task comes or goes", () => {
-    expect(syncOrder([2, 1], [1, 2, 3])).toEqual([1, 2, 3]);
-    expect(syncOrder([2, 1, 3], [1, 3])).toEqual([1, 3]);
-    expect(syncOrder([1, 2], [1, 3])).toEqual([1, 3]);
+  it("shows the order of the server when nothing is pending", () => {
+    // Also when another screen changed the order of the same tasks.
+    expect(shownOrder(null, [3, 1, 2])).toEqual([3, 1, 2]);
+  });
+
+  it("shows the order of the server when a task comes or goes", () => {
+    expect(shownOrder([2, 1], [1, 2, 3])).toEqual([1, 2, 3]);
+    expect(shownOrder([2, 1, 3], [1, 3])).toEqual([1, 3]);
+    expect(shownOrder([1, 2], [1, 3])).toEqual([1, 3]);
   });
 });
 
