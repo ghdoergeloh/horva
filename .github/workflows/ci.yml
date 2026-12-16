@@ -73,6 +73,7 @@ jobs:
         run: |
           pnpm -F @repo/ui build-storybook --quiet
           # Storybook still builds when it cannot read the props of a component.
+          test -f packages/ui/storybook-static/manifests/components.json
           if grep -q '"error"' packages/ui/storybook-static/manifests/components.json; then
             echo "::error::Storybook could not read the props of a component (see storybook-static/manifests/components.json)"
             exit 1
