@@ -7,6 +7,7 @@ import {
   calcTotalMinutes,
   formatScheduledDate,
   labelChanges,
+  mergeDonePage,
   onDayKeepingTime,
   scheduleState,
 } from "./taskUtils";
@@ -105,5 +106,29 @@ describe("byDoneAtNewestFirst", () => {
     expect(byDoneAtNewestFirst([older, none, newer]).map((t) => t.id)).toEqual([
       2, 1, 3,
     ]);
+  });
+});
+
+describe("mergeDonePage", () => {
+  const task = (id: number, name: string, doneAt: string) => ({
+    id,
+    name,
+    doneAt,
+  });
+  const a = task(1, "A", "2026-06-01T10:00:00Z");
+  const b = task(2, "B", "2026-06-02T10:00:00Z");
+
+  it("adds new tasks, newest done first", () => {
+    expect(mergeDonePage([a], [b])).toEqual([b, a]);
+  });
+
+  it("takes the new state of a task already shown", () => {
+    const renamed = { ...a, name: "A2" };
+    expect(mergeDonePage([b, a], [renamed])).toEqual([b, renamed]);
+  });
+
+  it("keeps the same list when nothing changed", () => {
+    const shown = [b, a];
+    expect(mergeDonePage(shown, [a])).toBe(shown);
   });
 });

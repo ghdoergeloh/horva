@@ -246,6 +246,29 @@ export const RenameSaving: Story = {
   parameters: { screenshot: false },
 };
 
+/** The first of two saves ends; the title keeps the name of the second. */
+export const RenameTwice: Story = {
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const title = () => canvas.getByRole("button", { name: /^Umbenennen:/ });
+    const finishFirst: (() => void)[] = [];
+    (args.onRename as Spy).mockImplementationOnce(
+      () => new Promise<void>((resolve) => finishFirst.push(resolve)),
+    );
+    (args.onRename as Spy).mockImplementationOnce(
+      () => new Promise<void>(() => undefined),
+    );
+    await userEvent.click(title());
+    await userEvent.keyboard("Erster Name{Enter}");
+    await userEvent.click(title());
+    await userEvent.keyboard("Zweiter Name{Enter}");
+    finishFirst[0]?.();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await expect(title()).toHaveTextContent("Zweiter Name");
+  },
+  parameters: { screenshot: false },
+};
+
 /** A failed save brings back the old name. */
 export const RenameFailed: Story = {
   args: { onRename: fn(() => Promise.reject(new Error("offline"))) },

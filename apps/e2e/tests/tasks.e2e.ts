@@ -122,3 +122,70 @@ test("a press on the title renames the task, and a failed save says so", async (
   );
   await expect(title("Bericht senden")).toBeVisible();
 });
+
+test("a failed rename on Today says so", async ({ page }) => {
+  await signUp(page);
+  const { project } = await rpc<{ project: Row }>(page, "project/create", {
+    name: "Planung",
+  });
+  projects.push(project.id);
+  // Today at midnight in the time zone of the browser: due now.
+  const today = await page.evaluate(() => {
+    const date = new Date();
+    date.setHours(0, 0, 0, 0);
+    return date.toISOString();
+  });
+  const { task } = await rpc<{ task: Row }>(
+    page,
+    "task/create",
+    { projectId: project.id, name: "Bericht schreiben", scheduledAt: today },
+    [[1, "scheduledAt"]],
+  );
+  tasks.push(task.id);
+  await page.goto("/");
+
+  await page.route("**/api/rpc/task/update", (route) =>
+    route.fulfill({ status: 500, body: "{}" }),
+  );
+  const title = page.getByRole("button", {
+    name: "Umbenennen: Bericht schreiben",
+    exact: true,
+  });
+  await title.click();
+  const field = page.getByRole("textbox", { name: "Umbenennen" });
+  await field.fill("Bericht verwerfen");
+  await field.press("Enter");
+  await expect(page.getByRole("alert")).toContainText(
+    "Der Name konnte nicht gespeichert werden.",
+  );
+  await expect(title).toBeVisible();
+});
+
+test("a done task keeps its new name in the done section", async ({ page }) => {
+  await signUp(page);
+  const projectId = await projectWithTask(page);
+  const id = tasks.at(-1);
+  await rpc(page, "task/done", { id });
+  await page.goto(`/tasks/${String(projectId)}`);
+  await page.getByRole("button", { name: /Erledigte Aufgaben/ }).click();
+
+  await page
+    .getByRole("button", { name: "Umbenennen: Bericht schreiben", exact: true })
+    .click();
+  const field = page.getByRole("textbox", { name: "Umbenennen" });
+  await field.fill("Bericht abgegeben");
+  // The section loads the done tasks again after the save.
+  const reloaded = page.waitForResponse(
+    (response) =>
+      response.url().includes("/api/rpc/task/list") &&
+      (response.request().postData() ?? "").includes("done"),
+  );
+  await field.press("Enter");
+  await reloaded;
+  await expect(
+    page.getByRole("button", {
+      name: "Umbenennen: Bericht abgegeben",
+      exact: true,
+    }),
+  ).toBeVisible();
+});

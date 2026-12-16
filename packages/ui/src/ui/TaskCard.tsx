@@ -517,7 +517,10 @@ function Title({
       setSavingTitle(name);
       void Promise.resolve(onRename(name))
         .catch(() => undefined)
-        .finally(() => setSavingTitle(null));
+        // A newer save keeps its own name.
+        .finally(() =>
+          setSavingTitle((current) => (current === name ? null : current)),
+        );
     }
     // Back on the title after Enter or Escape; after a click elsewhere the
     // focus stays where the user put it.
