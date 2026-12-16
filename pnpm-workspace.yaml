@@ -52,7 +52,7 @@ catalog:
   "@testing-library/react": ^16.3.3
   "@turbo/gen": ^2.11.14
   "@types/culori": ^4.0.1
-  "@types/node": ^26.6.6
+  "@types/node": ^26.6.12
   "@types/nodemailer": ^8.0.2
   "@types/pg": ^8.23.1
   "@vitejs/plugin-react": ^6.3.1
@@ -138,14 +138,17 @@ overrides:
   # esbuild with a known advisory (GHSA-67mh-4wv8-2f99). Remove this once
   # drizzle-kit drops the dependency.
   "@esbuild-kit/core-utils>esbuild": ^0.28.2
-  # electron-builder 26 pins tar 7, minimatch 10, semver 7.7 and node-gyp 12
-  # (with tar 7), which have known advisories. The fixed versions keep the
-  # APIs that electron-builder uses. Remove these once electron-builder 27
-  # is out.
-  "app-builder-lib>tar": ^8.1.9
+  # electron-builder 26 pins tar 7, minimatch 9 and 10 and node-gyp 12 (with
+  # tar 7), which have known advisories. The fixed versions keep the APIs
+  # that electron-builder uses; the electron job in CI packs the app with
+  # them. Remove these once electron-builder 27 is out.
+  "app-builder-lib>tar": ^8.1.8
   "app-builder-lib>minimatch": ^11.0.10
-  "semver@7": ^7.8.6
+  "@electron/universal>minimatch": ^11.0.10
   "@electron/rebuild>node-gyp": ^13.2.0
+  # Every semver 7 in the graph, also the 7.7 that electron-builder pins, on
+  # a version without known advisories.
+  "semver@7": ^7.8.6
 
 # vite and vitest in apps/electron get the @types/node of the Electron app.
 # Keep these ranges on the `electron` catalog.
@@ -168,6 +171,3 @@ permissions:
     skills: false
   "@tanstack/router-plugin":
     skills: false
-
-minimumReleaseAgeExclude:
-  - tar@8.1.9

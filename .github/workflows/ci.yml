@@ -206,6 +206,13 @@ jobs:
       - name: Playwright (Electron)
         run: xvfb-run --auto-servernum -- pnpm turbo run test:e2e --filter=@horva/electron-app
 
+      # Packs the app, so the overrides under electron-builder are tested
+      # before a release. A tar.gz goes through tar, a plain folder does not.
+      - name: Pack the app
+        run: |
+          pnpm --filter @horva/electron-app run build
+          pnpm --filter @horva/electron-app exec electron-builder --linux tar.gz --publish never
+
   # Builds the image, so a broken Dockerfile is found before the merge.
   image:
     name: Container image
