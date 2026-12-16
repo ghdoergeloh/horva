@@ -19,6 +19,7 @@ const exceptions = new Map<string, string>([
 interface TestOptions {
   name?: string;
   testTimeout?: number;
+  hookTimeout?: number;
   setupFiles?: string | string[];
   projects?: unknown[];
   passWithNoTests?: boolean;
@@ -352,7 +353,7 @@ describe("no vitest run passes without tests", () => {
 });
 
 /**
- * A test that calls `createTestDatabase()` migrates a fresh PGlite first.
+ * A test or hook that calls `createTestDatabase()` migrates a fresh PGlite first.
  * That takes several seconds on a busy CI runner, more than the vitest
  * default of 5 seconds.
  */
@@ -365,7 +366,9 @@ describe("every test run with a PGlite database has time to migrate it", () => {
       .map((source) => path.join(root, path.dirname(file), source))
       .filter((source) => statSync(source).isFile())
       .some((source) =>
-        readFileSync(source, "utf8").includes("createTestDatabase("),
+        /from "[^"]*(\/db\/testing|\.\/testing(\.js)?)"/.test(
+          readFileSync(source, "utf8"),
+        ),
       );
   const pgliteConfigs = configFiles.filter(usesPglite);
 
@@ -377,6 +380,8 @@ describe("every test run with a PGlite database has time to migrate it", () => {
   it.each(pgliteConfigs)("%s", async (file) => {
     const config = ((await import(path.join(root, file))) as ConfigModule)
       .default;
-    expect(config.test?.testTimeout ?? 5000).toBeGreaterThanOrEqual(30_000);
+    // Some packages create the database in a test, others in beforeEach.
+    expect(config.test?.testTimeout ?? 5000).toBeGreaterThanOrEqual(60_000);
+    expect(config.test?.hookTimeout ?? 10_000).toBeGreaterThanOrEqual(60_000);
   });
 });
