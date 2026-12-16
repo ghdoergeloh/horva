@@ -42,8 +42,7 @@ test("the task drawer saves a typed date once, when the field loses focus", asyn
   await page.goto(`/tasks/${String(projectId)}`);
   const card = page.getByRole("group", { name: "Bericht schreiben" });
   await card.focus();
-  await card.getByRole("button", { name: "Weitere Aktionen" }).click();
-  await page.getByRole("menuitem", { name: "Details öffnen" }).click();
+  await card.getByRole("button", { name: "Details öffnen" }).click();
   const drawer = page.getByRole("dialog", { name: "Aufgaben-Eigenschaften" });
 
   // Day, month, year, hour and minute; each segment moves on by itself.

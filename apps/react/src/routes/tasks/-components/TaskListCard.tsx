@@ -108,7 +108,6 @@ export function TaskListCard({
   }
 
   function onAction(key: Key) {
-    if (key === "details") openTask(id);
     if (key === "recurrence") setRecurrenceOpen(true);
   }
 
@@ -174,13 +173,14 @@ export function TaskListCard({
     </Popover>
   );
 
+  // The menu holds labels and the recurrence; without both it is hidden.
+  const hasMenu = allLabels.length > 0 || isActivity;
   const actions = (
     <MenuTrigger placement="bottom end">
       <Button variant="quiet" size="sm" aria-label={t("taskList.more")}>
         <MoreHorizontal aria-hidden />
       </Button>
       <Menu onAction={onAction}>
-        <MenuItem id="details">{t("taskList.openDetails")}</MenuItem>
         {allLabels.length > 0 && (
           <SubmenuTrigger>
             <MenuItem id="labels">{t("taskList.labels")}</MenuItem>
@@ -231,7 +231,8 @@ export function TaskListCard({
           planMutation.mutate(onDayKeepingTime(today(tz), scheduledAt))
         }
         datePopover={datePopover}
-        actions={isDone ? undefined : actions}
+        actions={isDone || !hasMenu ? undefined : actions}
+        onOpenDetails={() => openTask(id)}
         strings={{
           markDone: t("taskList.markDone"),
           reopen: t("taskList.reopen"),
@@ -245,6 +246,7 @@ export function TaskListCard({
           activityDone: t("taskList.activityDone"),
           running: t("taskList.running"),
           total: t("taskList.total"),
+          openDetails: t("taskList.openDetails"),
         }}
       />
       {isActivity && (

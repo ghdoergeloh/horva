@@ -6,11 +6,16 @@ import {
   Calendar,
   CalendarPlus,
   CalendarX2,
+  PanelRightOpen,
   Play,
   Repeat,
   Square,
 } from "lucide-react";
-import { DialogTrigger, Button as RACButton } from "react-aria-components";
+import {
+  DialogTrigger,
+  Button as RACButton,
+  TooltipTrigger,
+} from "react-aria-components";
 
 import { focusRing } from "@horva/ui";
 
@@ -21,6 +26,7 @@ import { tv, twMerge } from "../lib/tw";
 import { Button } from "./Button";
 import { Checkbox } from "./Checkbox";
 import { Chip, LiveBadge } from "./Chip";
+import { Tooltip } from "./Tooltip";
 
 /** The texts of the TaskCard. German by default. */
 export interface TaskCardStrings {
@@ -40,6 +46,8 @@ export interface TaskCardStrings {
   running: string;
   /** Accessible name of the total time, before the time. */
   total: string;
+  /** Accessible name and tooltip of the details button. */
+  openDetails: string;
 }
 
 export const taskCardStrings: TaskCardStrings = {
@@ -55,6 +63,7 @@ export const taskCardStrings: TaskCardStrings = {
   activityDone: "Für heute erledigt",
   running: "läuft",
   total: "Gesamtzeit",
+  openDetails: "Details öffnen",
 };
 
 export interface TaskCardProps {
@@ -91,6 +100,11 @@ export interface TaskCardProps {
    * The card opens it on press and on the `D` key.
    */
   datePopover?: React.ReactNode;
+  /**
+   * Opens the details of the task in a side panel. Shown as its own icon
+   * button after `actions`, on hover and focus.
+   */
+  onOpenDetails?: () => void;
   /** More actions, such as a menu button. Shown on hover and focus. */
   actions?: React.ReactNode;
   strings?: Partial<TaskCardStrings>;
@@ -236,6 +250,7 @@ export function TaskCard({
   onPlanToday,
   onDateClick,
   datePopover,
+  onOpenDetails,
   actions,
   strings,
   formatDuration: format = formatDuration,
@@ -341,6 +356,7 @@ export function TaskCard({
       <Side
         onPlanToday={showToday ? onPlanToday : undefined}
         actions={actions}
+        onOpenDetails={onOpenDetails}
         total={totalMinutes === undefined ? undefined : format(totalMinutes)}
         isRunning={running}
         t={t}
@@ -350,25 +366,27 @@ export function TaskCard({
 }
 
 /**
- * "Heute" and further actions, shown on hover and focus, and the total
- * time.
+ * "Heute", further actions and the details button, shown on hover and
+ * focus, and the total time.
  */
 function Side({
   onPlanToday,
   actions,
+  onOpenDetails,
   total,
   isRunning,
   t,
 }: {
   onPlanToday?: () => void;
   actions: React.ReactNode;
+  onOpenDetails?: () => void;
   total: string | undefined;
   isRunning: boolean;
   t: TaskCardStrings;
 }) {
   return (
     <div className="flex shrink-0 items-center gap-1">
-      {(onPlanToday ?? actions) && (
+      {(onPlanToday ?? actions ?? onOpenDetails) && (
         <div className="flex items-center gap-1 opacity-0 group-focus-within/card:opacity-100 group-hover/card:opacity-100 [@media(hover:none)]:opacity-100">
           {onPlanToday && (
             <Button
@@ -387,6 +405,23 @@ function Side({
             </Button>
           )}
           {actions}
+          {onOpenDetails && (
+            <TooltipTrigger delay={500} closeDelay={0}>
+              <Button
+                variant="quiet"
+                size="sm"
+                aria-label={t.openDetails}
+                onPress={onOpenDetails}
+                className={twMerge(
+                  "aspect-square px-0",
+                  isRunning && "text-foreground",
+                )}
+              >
+                <PanelRightOpen aria-hidden />
+              </Button>
+              <Tooltip placement="top">{t.openDetails}</Tooltip>
+            </TooltipTrigger>
+          )}
         </div>
       )}
       {total !== undefined && (

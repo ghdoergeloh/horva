@@ -14,6 +14,7 @@ const callbacks = {
   onStop: fn(),
   onPlanToday: fn(),
   onDateClick: fn(),
+  onOpenDetails: fn(),
 };
 
 const meta = {
@@ -203,6 +204,23 @@ export const ActionsOnFocus: Story = {
     await userEvent.tab();
     await expect(canvas.getByRole("group")).toHaveFocus();
     await waitFor(() => expect(getComputedStyle(actions).opacity).toBe("1"));
+  },
+};
+
+/** The side-panel icon after the menu opens the details. */
+export const OpenDetails: Story = {
+  args: { actions: more },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const calls = counter(args.onOpenDetails);
+    const details = canvas.getByRole("button", { name: "Details öffnen" });
+    // It sits right of the menu, as the last action.
+    const menu = canvas.getByRole("button", { name: "Mehr" });
+    await expect(
+      menu.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await userEvent.click(details);
+    await expect(calls()).toBe(1);
   },
 };
 

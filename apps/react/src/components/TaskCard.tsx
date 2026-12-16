@@ -67,6 +67,7 @@ function cardStrings(t: TFunction) {
     activityDone: t("taskCard.activityDone"),
     running: t("taskCard.running"),
     total: t("taskCard.total"),
+    openDetails: t("taskCard.openDetails"),
   };
 }
 
@@ -93,7 +94,7 @@ function toCalendarDate(value: Date | string): CalendarDate {
 /**
  * A task or activity of the app as the `TaskCard` of `@horva/ui`: start
  * and stop through the running slot, "Today" and the date chip plan it,
- * and a menu holds rename, labels, recurrence and details.
+ * a menu holds rename, labels and recurrence, and an icon opens the details.
  */
 export function TaskCard({
   id,
@@ -194,7 +195,6 @@ export function TaskCard({
       onRemoveFromToday={isActivity ? onMarkDone : undefined}
       onAddLabel={onAddLabel}
       onRemoveLabel={onRemoveLabel}
-      onOpenDetails={onOpenDetails}
     />
   );
 
@@ -218,6 +218,7 @@ export function TaskCard({
         onPlanToday={onPlan ? planToday : undefined}
         datePopover={datePopover}
         actions={actions}
+        onOpenDetails={onOpenDetails}
         formatDuration={(minutes) =>
           formatMinutesWithFormat(minutes, timeFormat)
         }
@@ -260,7 +261,6 @@ function CardMenu({
   onRemoveFromToday,
   onAddLabel,
   onRemoveLabel,
-  onOpenDetails,
 }: {
   isActivity: boolean;
   labels: LabelRow[];
@@ -270,17 +270,10 @@ function CardMenu({
   onRemoveFromToday?: () => void;
   onAddLabel?: (labelId: number) => void;
   onRemoveLabel?: (labelId: number) => void;
-  onOpenDetails?: () => void;
 }) {
   const { t } = useTranslation();
   const hasLabels = Boolean(allLabels && allLabels.length > 0);
-  if (
-    !onRename &&
-    !onRecurrence &&
-    !onRemoveFromToday &&
-    !hasLabels &&
-    !onOpenDetails
-  )
+  if (!onRename && !onRecurrence && !onRemoveFromToday && !hasLabels)
     return null;
 
   const assigned = new Set(labels.map((l) => l.id));
@@ -288,7 +281,6 @@ function CardMenu({
     rename: onRename,
     recurrence: onRecurrence,
     removeFromToday: onRemoveFromToday,
-    details: onOpenDetails,
   };
 
   function onLabelsChange(selection: Selection) {
@@ -328,9 +320,6 @@ function CardMenu({
           <MenuItem id="removeFromToday">
             {t("taskCard.removeFromToday")}
           </MenuItem>
-        )}
-        {onOpenDetails && (
-          <MenuItem id="details">{t("taskCard.openDetails")}</MenuItem>
         )}
       </Menu>
     </MenuTrigger>
