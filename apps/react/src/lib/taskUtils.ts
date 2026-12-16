@@ -92,3 +92,21 @@ export function byDoneAtNewestFirst<T extends { doneAt: Date | string | null }>(
     task.doneAt ? new Date(task.doneAt).getTime() : -Infinity;
   return [...tasks].sort((a, b) => time(b) - time(a));
 }
+
+/**
+ * The done tasks shown so far, with a newly loaded page merged in: tasks
+ * already shown take their new state (such as a new name), new tasks are
+ * added. Newest done first. Returns `shown` itself when nothing changed.
+ */
+export function mergeDonePage<
+  T extends { id: number; doneAt: Date | string | null },
+>(shown: T[], page: T[]): T[] {
+  const byId = new Map(page.map((task) => [task.id, task]));
+  const updated = shown.map((task) => byId.get(task.id) ?? task);
+  const shownIds = new Set(shown.map((task) => task.id));
+  const added = page.filter((task) => !shownIds.has(task.id));
+  const changed = updated.some((task, index) => task !== shown[index]);
+  if (!changed && added.length === 0) return shown;
+  // A task ticked off while the section is open belongs on top.
+  return byDoneAtNewestFirst([...updated, ...added]);
+}

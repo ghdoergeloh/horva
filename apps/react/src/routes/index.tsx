@@ -114,7 +114,8 @@ function DailyOverview() {
   const renameMutation = useMutation({
     mutationFn: ({ id, name }: { id: number; name: string }) =>
       client.task.update({ id, name }),
-    onSuccess: invalidateTasks,
+    // The card keeps the new name until the lists have loaded it.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["tasks"] }),
   });
 
   const planMutation = useMutation({
@@ -214,7 +215,7 @@ function DailyOverview() {
           recurrenceRule={t.recurrenceRule}
           onMarkDone={() => markDoneMutation.mutate(t.id)}
           allLabels={allLabels}
-          onRename={(name) => renameMutation.mutate({ id: t.id, name })}
+          onRename={(name) => renameMutation.mutateAsync({ id: t.id, name })}
           onPlan={(date) => planMutation.mutate({ id: t.id, date })}
           onSetRecurrence={
             isActivity

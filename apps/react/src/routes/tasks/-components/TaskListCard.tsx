@@ -37,8 +37,8 @@ export type TaskRow = Awaited<
 
 /**
  * A task or activity of the task lists, as the `TaskCard` of `@horva/ui`.
- * The card saves its own changes: done, start and stop, the date, labels
- * and the recurrence of an activity.
+ * The card saves its own changes: done, the name, start and stop, the date,
+ * labels and the recurrence of an activity.
  */
 export function TaskListCard({
   task,
@@ -56,6 +56,7 @@ export function TaskListCard({
   const { openSlot, invalidate: invalidateSlots } = useActiveSlot();
   const { openTask } = useDetailDrawer();
   const [recurrenceOpen, setRecurrenceOpen] = useState(false);
+  const [renameFailed, setRenameFailed] = useState(false);
 
   const id = task.id;
   const isActivity = task.taskType === "activity";
@@ -69,14 +70,14 @@ export function TaskListCard({
   const assigned = new Set(task.taskLabels.map(({ label }) => label.id));
 
   function invalidate() {
-    void queryClient.invalidateQueries({ queryKey: ["tasks"] });
+    return queryClient.invalidateQueries({ queryKey: ["tasks"] });
   }
 
   const doneMutation = useMutation({
     mutationFn: (done: boolean) =>
       done ? client.task.done({ id }) : client.task.reopen({ id }),
     onSuccess: (_result, done) => {
-      invalidate();
+      void invalidate();
       // Ticking off a running task stops its slot.
       void invalidateSlots();
       if (!done) onReopened?.();
@@ -100,6 +101,18 @@ export function TaskListCard({
     onSuccess: invalidate,
   });
 
+  /** Saves a new name; the card keeps it until the lists have loaded it. */
+  async function rename(name: string) {
+    setRenameFailed(false);
+    try {
+      await client.task.update({ id, name });
+      await invalidate();
+    } catch (error) {
+      setRenameFailed(true);
+      throw error;
+    }
+  }
+
   function setLabels(selection: Selection) {
     if (selection === "all") return;
     const changes = labelChanges(assigned, new Set([...selection].map(Number)));
@@ -108,7 +121,6 @@ export function TaskListCard({
   }
 
   function onAction(key: Key) {
-    if (key === "details") openTask(id);
     if (key === "recurrence") setRecurrenceOpen(true);
   }
 
@@ -174,13 +186,14 @@ export function TaskListCard({
     </Popover>
   );
 
+  // The menu holds labels and the recurrence; without both it is hidden.
+  const hasMenu = allLabels.length > 0 || isActivity;
   const actions = (
     <MenuTrigger placement="bottom end">
       <Button variant="quiet" size="sm" aria-label={t("taskList.more")}>
         <MoreHorizontal aria-hidden />
       </Button>
       <Menu onAction={onAction}>
-        <MenuItem id="details">{t("taskList.openDetails")}</MenuItem>
         {allLabels.length > 0 && (
           <SubmenuTrigger>
             <MenuItem id="labels">{t("taskList.labels")}</MenuItem>
@@ -222,6 +235,7 @@ export function TaskListCard({
         dateLabel={scheduledAt ? formatScheduledDate(scheduledAt) : null}
         isPlannedToday={isPlannedToday}
         onToggleDone={(done) => doneMutation.mutate(done)}
+        onRename={rename}
         onActivityDone={
           isActivity ? () => doneMutation.mutate(true) : undefined
         }
@@ -231,7 +245,8 @@ export function TaskListCard({
           planMutation.mutate(onDayKeepingTime(today(tz), scheduledAt))
         }
         datePopover={datePopover}
-        actions={isDone ? undefined : actions}
+        actions={isDone || !hasMenu ? undefined : actions}
+        onOpenDetails={() => openTask(id)}
         strings={{
           markDone: t("taskList.markDone"),
           reopen: t("taskList.reopen"),
@@ -245,6 +260,8 @@ export function TaskListCard({
           activityDone: t("taskList.activityDone"),
           running: t("taskList.running"),
           total: t("taskList.total"),
+          openDetails: t("taskList.openDetails"),
+          rename: t("taskList.rename"),
         }}
       />
       {isActivity && (
@@ -263,6 +280,11 @@ export function TaskListCard({
             )}
           </Dialog>
         </Modal>
+      )}
+      {renameFailed && (
+        <p role="alert" className="text-destructive text-small mt-1">
+          {t("taskList.renameFailed")}
+        </p>
       )}
     </>
   );

@@ -8,12 +8,10 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@horva/ui/Button";
 import { Calendar } from "@horva/ui/Calendar";
 import { Dialog } from "@horva/ui/Dialog";
-import { Form } from "@horva/ui/Form";
 import { Menu, MenuItem, MenuTrigger, SubmenuTrigger } from "@horva/ui/Menu";
 import { Modal } from "@horva/ui/Modal";
 import { Popover } from "@horva/ui/Popover";
 import { TaskCard as HorvaTaskCard } from "@horva/ui/TaskCard";
-import { TextField } from "@horva/ui/TextField";
 
 import type { LabelRow } from "#/components/TaskEditControls.js";
 import { RecurrenceRulePicker } from "#/components/RecurrenceRulePicker.js";
@@ -43,7 +41,8 @@ interface TaskCardProps {
   /** Ticks a task off (or on again when done); takes an activity off today. */
   onMarkDone?: () => void;
   allLabels?: LabelRow[];
-  onRename?: (name: string) => void;
+  /** Saves a new name; a rejected promise shows a message. */
+  onRename?: (name: string) => Promise<unknown>;
   /** Plans the task for a date (ISO string), or removes the date (`null`). */
   onPlan?: (date: string | null) => void;
   onSetRecurrence?: (rule: string | null) => void;
@@ -67,6 +66,8 @@ function cardStrings(t: TFunction) {
     activityDone: t("taskCard.activityDone"),
     running: t("taskCard.running"),
     total: t("taskCard.total"),
+    openDetails: t("taskCard.openDetails"),
+    rename: t("taskCard.rename"),
   };
 }
 
@@ -93,7 +94,8 @@ function toCalendarDate(value: Date | string): CalendarDate {
 /**
  * A task or activity of the app as the `TaskCard` of `@horva/ui`: start
  * and stop through the running slot, "Today" and the date chip plan it,
- * and a menu holds rename, labels, recurrence and details.
+ * a press on the title renames it, a menu holds labels and recurrence, and
+ * an icon opens the details.
  */
 export function TaskCard({
   id,
@@ -121,11 +123,24 @@ export function TaskCard({
   const timeFormat = useTimeFormat();
   const { openSlot, invalidate } = useActiveSlot();
   const isRunning = openSlot?.task?.id === id;
-  const [dialog, setDialog] = useState<"rename" | "recurrence" | null>(null);
+  const [isRecurrenceOpen, setRecurrenceOpen] = useState(false);
 
   const { isPlannedToday, dateLabel } = planState(scheduledAt, scheduledTime);
 
-  const [failed, setFailed] = useState<"start" | "stop" | null>(null);
+  const [failed, setFailed] = useState<"start" | "stop" | "rename" | null>(
+    null,
+  );
+
+  async function rename(name: string) {
+    setFailed(null);
+    try {
+      await onRename?.(name);
+    } catch (error) {
+      setFailed("rename");
+      // The card shows the old name again.
+      throw error;
+    }
+  }
 
   async function run(action: "start" | "stop") {
     setFailed(null);
@@ -189,12 +204,10 @@ export function TaskCard({
       isActivity={isActivity}
       labels={labels}
       allLabels={onAddLabel && onRemoveLabel ? allLabels : undefined}
-      onRename={onRename ? () => setDialog("rename") : undefined}
-      onRecurrence={onSetRecurrence ? () => setDialog("recurrence") : undefined}
+      onRecurrence={onSetRecurrence ? () => setRecurrenceOpen(true) : undefined}
       onRemoveFromToday={isActivity ? onMarkDone : undefined}
       onAddLabel={onAddLabel}
       onRemoveLabel={onRemoveLabel}
-      onOpenDetails={onOpenDetails}
     />
   );
 
@@ -212,12 +225,14 @@ export function TaskCard({
         dateLabel={dateLabel}
         isPlannedToday={isPlannedToday}
         onToggleDone={isActivity ? undefined : onMarkDone}
+        onRename={onRename ? rename : undefined}
         onActivityDone={isActivity ? onMarkDone : undefined}
         onStart={() => void run("start")}
         onStop={() => void run("stop")}
         onPlanToday={onPlan ? planToday : undefined}
         datePopover={datePopover}
         actions={actions}
+        onOpenDetails={onOpenDetails}
         formatDuration={(minutes) =>
           formatMinutesWithFormat(minutes, timeFormat)
         }
@@ -226,23 +241,20 @@ export function TaskCard({
       />
       {failed && (
         <p role="alert" className="text-destructive text-small mt-1">
-          {failed === "start"
-            ? t("startTaskDialog.failed")
-            : t("slotBar.stopFailed")}
+          {
+            {
+              start: t("startTaskDialog.failed"),
+              stop: t("slotBar.stopFailed"),
+              rename: t("taskCard.renameFailed"),
+            }[failed]
+          }
         </p>
       )}
-      {onRename && dialog === "rename" && (
-        <RenameDialog
-          name={name}
-          onClose={() => setDialog(null)}
-          onRename={onRename}
-        />
-      )}
-      {onSetRecurrence && dialog === "recurrence" && (
+      {onSetRecurrence && isRecurrenceOpen && (
         <RecurrenceDialog
           recurrenceRule={recurrenceRule ?? null}
           scheduledAt={scheduledAt ? new Date(scheduledAt) : null}
-          onClose={() => setDialog(null)}
+          onClose={() => setRecurrenceOpen(false)}
           onSetRecurrence={onSetRecurrence}
         />
       )}
@@ -255,40 +267,27 @@ function CardMenu({
   isActivity,
   labels,
   allLabels,
-  onRename,
   onRecurrence,
   onRemoveFromToday,
   onAddLabel,
   onRemoveLabel,
-  onOpenDetails,
 }: {
   isActivity: boolean;
   labels: LabelRow[];
   allLabels?: LabelRow[];
-  onRename?: () => void;
   onRecurrence?: () => void;
   onRemoveFromToday?: () => void;
   onAddLabel?: (labelId: number) => void;
   onRemoveLabel?: (labelId: number) => void;
-  onOpenDetails?: () => void;
 }) {
   const { t } = useTranslation();
   const hasLabels = Boolean(allLabels && allLabels.length > 0);
-  if (
-    !onRename &&
-    !onRecurrence &&
-    !onRemoveFromToday &&
-    !hasLabels &&
-    !onOpenDetails
-  )
-    return null;
+  if (!onRecurrence && !onRemoveFromToday && !hasLabels) return null;
 
   const assigned = new Set(labels.map((l) => l.id));
   const actions: Record<string, (() => void) | undefined> = {
-    rename: onRename,
     recurrence: onRecurrence,
     removeFromToday: onRemoveFromToday,
-    details: onOpenDetails,
   };
 
   function onLabelsChange(selection: Selection) {
@@ -306,7 +305,6 @@ function CardMenu({
         <MoreHorizontal aria-hidden />
       </Button>
       <Menu onAction={(key) => actions[String(key)]?.()}>
-        {onRename && <MenuItem id="rename">{t("taskCard.rename")}</MenuItem>}
         {hasLabels && (
           <SubmenuTrigger>
             <MenuItem id="labels">{t("taskCard.labels")}</MenuItem>
@@ -329,67 +327,8 @@ function CardMenu({
             {t("taskCard.removeFromToday")}
           </MenuItem>
         )}
-        {onOpenDetails && (
-          <MenuItem id="details">{t("taskCard.openDetails")}</MenuItem>
-        )}
       </Menu>
     </MenuTrigger>
-  );
-}
-
-function RenameDialog({
-  name,
-  onClose,
-  onRename,
-}: {
-  name: string;
-  onClose: () => void;
-  onRename: (name: string) => void;
-}) {
-  const { t } = useTranslation();
-  const titleId = useId();
-  const [value, setValue] = useState(name);
-
-  return (
-    <Modal
-      isDismissable
-      isOpen
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      <Dialog aria-labelledby={titleId}>
-        <Form
-          className="gap-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const trimmed = value.trim();
-            if (trimmed && trimmed !== name) onRename(trimmed);
-            onClose();
-          }}
-        >
-          <h2 id={titleId} className="text-title text-foreground">
-            {t("taskCard.renameTitle")}
-          </h2>
-          <TextField
-            // oxlint-disable-next-line jsx-a11y/no-autofocus -- The dialog opens on a user action. Focus goes to the field.
-            autoFocus
-            label={t("taskCard.name")}
-            value={value}
-            onChange={setValue}
-            isRequired
-          />
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onPress={onClose}>
-              {t("common.cancel")}
-            </Button>
-            <Button type="submit" isDisabled={!value.trim()}>
-              {t("common.save")}
-            </Button>
-          </div>
-        </Form>
-      </Dialog>
-    </Modal>
   );
 }
 

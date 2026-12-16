@@ -336,7 +336,7 @@ test("stop on a card ends the work like the timer", async ({ page }) => {
   await expect(timer(page)).toContainText("Rechnung stoppen");
 
   const card = page.getByRole("group", { name: "Rechnung stoppen" });
-  await card.getByRole("button", { name: "Stoppen" }).click();
+  await card.getByRole("button", { name: "Stoppen", exact: true }).click();
   await expect(timer(page)).toContainText("Nicht am Arbeiten");
   expect(await openSlotId(page)).toBeNull();
 });
@@ -354,7 +354,7 @@ test("a failed start or stop shows a message", async ({ page }) => {
   await page.goto("/");
 
   const card = page.getByRole("group", { name: "Rechnung Fehler" });
-  await card.getByRole("button", { name: "Starten" }).click();
+  await card.getByRole("button", { name: "Starten", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Starten fehlgeschlagen");
 
   await rpc(page, "slot/start", { taskId: task });
@@ -417,7 +417,9 @@ test("an activity is done for today with its repeat button", async ({
   );
   await page.goto("/");
   const card = page.getByRole("group", { name: /Posteingang leeren/ });
-  await card.getByRole("button", { name: "Für heute erledigt" }).click();
+  await card
+    .getByRole("button", { name: "Für heute erledigt", exact: true })
+    .click();
   await expect(card).toHaveCount(0);
   const { task: after } = await rpc<{ task: { scheduledAt: string } }>(
     page,

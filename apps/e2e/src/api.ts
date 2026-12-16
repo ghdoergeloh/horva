@@ -44,9 +44,11 @@ export async function rpc<T>(
   page: Page,
   path: string,
   input: unknown,
+  /** oRPC types of the input fields, e.g. `[[1, "scheduledAt"]]` for a date. */
+  meta?: [number, string][],
 ): Promise<T> {
   const response = await page.request.post(`/api/rpc/${path}`, {
-    data: { json: input },
+    data: meta ? { json: input, meta } : { json: input },
     headers: { Origin: WEB_URL },
   });
   const body = (await response.json()) as { json: T };
