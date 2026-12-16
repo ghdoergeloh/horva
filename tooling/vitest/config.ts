@@ -21,8 +21,8 @@ export const viteConfig = defineConfig({
     include: ["src/**/*.spec.ts"],
     setupFiles: [noNetwork],
     // Migrating a fresh PGlite (`createTestDatabase()`) in a test or a hook
-    // takes several seconds, a PGlite folder up to half a minute, on a CI
-    // runner that runs the tests of several packages at once.
+    // takes several seconds on a CI runner that runs the tests of several
+    // packages at once.
     testTimeout: 60_000,
     hookTimeout: 60_000,
     coverage: {
