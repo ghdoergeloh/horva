@@ -90,3 +90,35 @@ test("an unknown project shows that it was not found", async ({ page }) => {
     page.getByRole("heading", { name: "Projekt nicht gefunden" }),
   ).toBeVisible();
 });
+
+test("a press on the title renames the task, and a failed save says so", async ({
+  page,
+}) => {
+  await signUp(page);
+  const projectId = await projectWithTask(page);
+  await page.goto(`/tasks/${String(projectId)}`);
+
+  const title = (name: string) =>
+    page.getByRole("button", { name: `Umbenennen: ${name}`, exact: true });
+  await title("Bericht schreiben").click();
+  const field = page.getByRole("textbox", { name: "Umbenennen" });
+  await field.fill("Bericht senden");
+  await field.press("Enter");
+  await expect(title("Bericht senden")).toBeVisible();
+
+  // Saved: the new name stays after a reload.
+  await page.reload();
+  await expect(title("Bericht senden")).toBeVisible();
+
+  // A failed save shows a message, and the card shows the old name again.
+  await page.route("**/api/rpc/task/update", (route) =>
+    route.fulfill({ status: 500, body: "{}" }),
+  );
+  await title("Bericht senden").click();
+  await field.fill("Bericht verwerfen");
+  await field.press("Enter");
+  await expect(page.getByRole("alert")).toContainText(
+    "Der Name konnte nicht gespeichert werden.",
+  );
+  await expect(title("Bericht senden")).toBeVisible();
+});

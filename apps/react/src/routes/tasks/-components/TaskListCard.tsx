@@ -56,6 +56,7 @@ export function TaskListCard({
   const { openSlot, invalidate: invalidateSlots } = useActiveSlot();
   const { openTask } = useDetailDrawer();
   const [recurrenceOpen, setRecurrenceOpen] = useState(false);
+  const [renameFailed, setRenameFailed] = useState(false);
 
   const id = task.id;
   const isActivity = task.taskType === "activity";
@@ -69,14 +70,14 @@ export function TaskListCard({
   const assigned = new Set(task.taskLabels.map(({ label }) => label.id));
 
   function invalidate() {
-    void queryClient.invalidateQueries({ queryKey: ["tasks"] });
+    return queryClient.invalidateQueries({ queryKey: ["tasks"] });
   }
 
   const doneMutation = useMutation({
     mutationFn: (done: boolean) =>
       done ? client.task.done({ id }) : client.task.reopen({ id }),
     onSuccess: (_result, done) => {
-      invalidate();
+      void invalidate();
       // Ticking off a running task stops its slot.
       void invalidateSlots();
       if (!done) onReopened?.();
@@ -99,6 +100,18 @@ export function TaskListCard({
       client.task.update({ id, ...input }),
     onSuccess: invalidate,
   });
+
+  /** Saves a new name; the card keeps it until the lists have loaded it. */
+  async function rename(name: string) {
+    setRenameFailed(false);
+    try {
+      await client.task.update({ id, name });
+      await invalidate();
+    } catch (error) {
+      setRenameFailed(true);
+      throw error;
+    }
+  }
 
   function setLabels(selection: Selection) {
     if (selection === "all") return;
@@ -222,7 +235,7 @@ export function TaskListCard({
         dateLabel={scheduledAt ? formatScheduledDate(scheduledAt) : null}
         isPlannedToday={isPlannedToday}
         onToggleDone={(done) => doneMutation.mutate(done)}
-        onRename={(name) => updateMutation.mutate({ name })}
+        onRename={rename}
         onActivityDone={
           isActivity ? () => doneMutation.mutate(true) : undefined
         }
@@ -267,6 +280,11 @@ export function TaskListCard({
             )}
           </Dialog>
         </Modal>
+      )}
+      {renameFailed && (
+        <p role="alert" className="text-destructive text-small mt-1">
+          {t("taskList.renameFailed")}
+        </p>
       )}
     </>
   );

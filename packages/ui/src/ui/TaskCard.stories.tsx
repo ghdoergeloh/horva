@@ -232,6 +232,35 @@ export const Rename: Story = {
   parameters: { screenshot: false },
 };
 
+/** While the save runs, the title shows the new name. */
+export const RenameSaving: Story = {
+  args: { onRename: fn(() => new Promise<void>(() => undefined)) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: /^Umbenennen:/ }));
+    await userEvent.keyboard("Rechnung senden{Enter}");
+    await expect(
+      canvas.getByRole("button", { name: /^Umbenennen:/ }),
+    ).toHaveTextContent("Rechnung senden");
+  },
+  parameters: { screenshot: false },
+};
+
+/** A failed save brings back the old name. */
+export const RenameFailed: Story = {
+  args: { onRename: fn(() => Promise.reject(new Error("offline"))) },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    const title = () => canvas.getByRole("button", { name: /^Umbenennen:/ });
+    await userEvent.click(title());
+    await userEvent.keyboard("Rechnung senden{Enter}");
+    await waitFor(() =>
+      expect(title()).toHaveTextContent("Rechnung an Kranich schreiben"),
+    );
+  },
+  parameters: { screenshot: false },
+};
+
 /** Escape, an empty name and the same name save nothing. */
 export const RenameCancel: Story = {
   play: async ({ args, canvasElement }) => {
