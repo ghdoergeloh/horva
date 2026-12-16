@@ -8,7 +8,7 @@ Playwright.
 ## Prerequisites
 
 - Node.js 26 (see `.nvmrc`, `engines` in `package.json`)
-- pnpm 12 (the version in `packageManager`, for example `npm install --global pnpm@12.23.0`)
+- pnpm 12 (the version in `packageManager`, for example `npm install --global pnpm@12.29.0`)
 - Docker with Docker Compose (PostgreSQL and Mailpit)
 
 ## Using this template

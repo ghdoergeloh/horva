@@ -16,85 +16,88 @@ allowBuilds:
   unrs-resolver: false
 
 catalog:
-  "@axe-core/playwright": ^4.14.0
-  "@commitlint/cli": ^21.2.4
-  "@commitlint/config-conventional": ^21.2.4
-  "@electric-sql/pglite": ^0.6.0
-  "@fontsource-variable/geist": ^5.3.0
-  "@fontsource-variable/geist-mono": ^5.3.0
-  "@hono/node-server": ^2.1.11
-  "@orpc/client": ^1.16.5
-  "@orpc/contract": ^1.16.5
-  "@orpc/server": ^1.16.5
-  "@orpc/tanstack-query": ^1.16.5
+  "@axe-core/playwright": ^4.14.1
+  "@commitlint/cli": ^21.3.0
+  "@commitlint/config-conventional": ^21.3.0
+  "@electric-sql/pglite": ^0.6.3
+  "@fontsource-variable/geist": ^5.3.1
+  "@fontsource-variable/geist-mono": ^5.3.1
+  "@hono/node-server": ^2.1.12
+  "@orpc/client": ^1.17.3
+  "@orpc/contract": ^1.17.3
+  "@orpc/server": ^1.17.3
+  "@orpc/tanstack-query": ^1.17.3
   # Exact: Playwright and the Vitest browser tests share one Chromium build.
-  "@playwright/test": 1.65.1
+  "@playwright/test": 1.66.0
   # Exact versions: `email dev` requires @react-email/ui to match react-email.
-  "@react-email/ui": 6.11.16
-  "@storybook/addon-a11y": ^10.6.8
-  "@storybook/addon-docs": ^10.6.8
-  "@storybook/react-vite": ^10.6.8
+  "@react-email/ui": 6.11.20
+  "@storybook/addon-a11y": ^11.0.5
+  "@storybook/addon-docs": ^11.0.5
+  "@storybook/react-vite": ^11.0.5
   "@tailwindcss/postcss": ^4.3.5
   "@tailwindcss/vite": ^4.3.5
-  "@tanstack/react-query": ^5.108.4
-  "@tanstack/react-router": ^1.170.46
-  "@tanstack/react-router-devtools": ^1.167.4
-  "@tanstack/router-plugin": ^1.169.0
+  "@tanstack/react-query": ^5.108.7
+  "@tanstack/react-router": ^1.171.0
+  "@tanstack/react-router-devtools": ^1.167.5
+  "@tanstack/router-plugin": ^1.170.1
   "@testing-library/jest-dom": ^8.0.0
   "@testing-library/react": ^16.3.3
-  "@turbo/gen": ^2.11.13
+  "@turbo/gen": ^2.11.14
   "@types/culori": ^4.0.1
-  "@types/node": ^26.6.6
+  "@types/node": ^26.6.12
   "@types/nodemailer": ^8.0.2
   "@types/pg": ^8.23.1
-  "@vitejs/plugin-react": ^6.3.0
-  "@vitest/browser-playwright": ^5.1.1
-  "@vitest/coverage-istanbul": ^5.1.1
-  "@vitest/coverage-v8": ^5.1.1
-  auth: ^1.7.27
+  "@vitejs/plugin-react": ^6.3.1
+  "@vitest/browser-playwright": ^5.1.2
+  "@vitest/coverage-istanbul": ^5.1.2
+  "@vitest/coverage-v8": ^5.1.2
+  auth: ^1.7.30
   axe-core: ^4.14.1
-  better-auth: ^1.7.27
+  better-auth: ^1.7.30
   commander: ^15.1.0
   culori: ^4.0.2
-  dependency-cruiser: ^18.9.0
+  dependency-cruiser: ^18.9.1
   dotenv-cli: ^11.1.0
   drizzle-kit: ^0.31.11
   drizzle-orm: ^0.45.4
   esbuild: ^0.28.2
-  eslint-plugin-sonarjs: ^4.2.2
-  eslint-plugin-turbo: ^2.11.13
-  hono: ^4.13.21
+  eslint-plugin-sonarjs: ^4.2.3
+  eslint-plugin-turbo: ^2.11.14
+  hono: ^5.0.3
   husky: ^9.1.7
-  jsdom: ^31.0.1
-  knip: ^6.48.0
-  lint-staged: ^17.6.2
-  lucide-react: ^1.79.0
-  nodemailer: ^10.6.1
-  oxfmt: ^0.80.0
-  oxlint: ^1.95.0
-  oxlint-tsgolint: ^7.0.2008
+  jsdom: ^31.3.0
+  knip: ^6.56.0
+  lint-staged: ^17.7.0
+  lucide-react: ^1.92.0
+  nodemailer: ^10.6.7
+  oxfmt: ^0.83.0
+  oxlint: ^1.98.0
+  oxlint-tsgolint: ^7.0.2009
   pg: ^8.23.1
   # Exact: Playwright and the Vitest browser tests share one Chromium build.
-  playwright: 1.65.1
-  react-aria: ^3.53.1
-  react-aria-components: ^1.22.1
-  react-email: 6.11.16
+  playwright: 1.66.0
+  react-aria: ^3.54.0
+  react-aria-components: ^1.23.0
+  react-email: 6.11.20
   sherif: ^1.13.0
-  storybook: ^10.6.8
-  tailwind-variants: ^4.0.2
+  storybook: ^11.0.5
+  tailwind-variants: ^4.1.0
   tailwindcss: ^4.3.5
   tailwindcss-animate: ^1.0.7
   tailwindcss-react-aria-components: ^2.2.0
-  tsx: ^4.23.15
-  turbo: ^2.11.13
+  tsx: ^4.23.16
+  turbo: ^2.11.14
   typescript: ^7.0.2
-  vite: ^8.3.8
-  vitest: ^5.1.1
+  # TypeScript 7.0 has no compiler API. Storybook reads component props with
+  # TypeScript 6 until 7.1 is out (see packages/ui/.storybook/main.ts).
+  typescript-6: npm:typescript@^6.0.3
+  vite: ^8.4.3
+  vitest: ^5.1.2
   zod: ^4.6.7
 
 catalogs:
   react19:
-    "@types/react": ^19.3.0
+    "@types/react": ^19.3.4
     "@types/react-dom": ^19.3.0
     react: ^19.3.1
     react-dom: ^19.3.1
@@ -105,6 +108,10 @@ linkWorkspacePackages: true
 # uses. One shared version avoids two copies of the native binary.
 overrides:
   lightningcss: ^1.33.0
+  # drizzle-kit installs @esbuild-kit/esm-loader without using it. It pins an
+  # esbuild with a known advisory (GHSA-67mh-4wv8-2f99). Remove this once
+  # drizzle-kit drops the dependency.
+  "@esbuild-kit/core-utils>esbuild": ^0.28.2
 
 # dependency-cruiser needs the TypeScript compiler API, which TypeScript 7.0
 # does not have (it supports 7.1 again). It gets TypeScript 6 of its own so it

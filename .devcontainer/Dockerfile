@@ -79,7 +79,7 @@ USER ${USERNAME}
 # pnpm, pinned to the version from package.json (packageManager). Node.js 26
 # ships without corepack, so npm installs it into ~/.local; baking it into the
 # image means no runtime fetch is needed.
-ARG PNPM_VERSION=12.23.0
+ARG PNPM_VERSION=12.29.0
 ENV PNPM_HOME=/home/${USERNAME}/.local/share/pnpm \
     PATH="/home/node/.local/bin:/home/node/.local/share/pnpm:${PATH}"
 RUN npm install --global --prefix /home/${USERNAME}/.local pnpm@${PNPM_VERSION}
