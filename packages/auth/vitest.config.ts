@@ -6,9 +6,6 @@ export default mergeConfig(
   viteConfig,
   defineConfig({
     test: {
-      // Password hashing and the first migration of PGlite take seconds on
-      // a busy machine.
-      testTimeout: 30_000,
       coverage: {
         // Fixed floors below the measured values. Raise them by hand.
         thresholds: {
