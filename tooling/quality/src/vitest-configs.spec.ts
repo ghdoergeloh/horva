@@ -18,6 +18,7 @@ const exceptions = new Map<string, string>([
 
 interface TestOptions {
   name?: string;
+  testTimeout?: number;
   setupFiles?: string | string[];
   projects?: unknown[];
   passWithNoTests?: boolean;
@@ -347,5 +348,35 @@ describe("no vitest run passes without tests", () => {
       ),
     ].filter((test) => test?.passWithNoTests === true);
     expect(lenient).toEqual([]);
+  });
+});
+
+/**
+ * A test that calls `createTestDatabase()` migrates a fresh PGlite first.
+ * That takes several seconds on a busy CI runner, more than the vitest
+ * default of 5 seconds.
+ */
+describe("every test run with a PGlite database has time to migrate it", () => {
+  const usesPglite = (file: string) =>
+    globSync("src/**/*.{ts,tsx}", {
+      cwd: path.join(root, path.dirname(file)),
+      exclude: skipped,
+    })
+      .map((source) => path.join(root, path.dirname(file), source))
+      .filter((source) => statSync(source).isFile())
+      .some((source) =>
+        readFileSync(source, "utf8").includes("createTestDatabase("),
+      );
+  const pgliteConfigs = configFiles.filter(usesPglite);
+
+  it("finds the configs of packages with PGlite tests", () => {
+    expect(pgliteConfigs).toContain("packages/db/vitest.config.ts");
+    expect(pgliteConfigs).toContain("packages/auth/vitest.config.ts");
+  });
+
+  it.each(pgliteConfigs)("%s", async (file) => {
+    const config = ((await import(path.join(root, file))) as ConfigModule)
+      .default;
+    expect(config.test?.testTimeout ?? 5000).toBeGreaterThanOrEqual(30_000);
   });
 });
