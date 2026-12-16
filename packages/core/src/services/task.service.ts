@@ -1,5 +1,15 @@
 import type { Database } from "@horva/db/client";
-import { and, eq, inArray, isNull, ne, notInArray, sql } from "@horva/db";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  ne,
+  notInArray,
+  sql,
+} from "@horva/db";
 import { slot, task, taskLabel } from "@horva/db/schema";
 
 import type { CreateTask, UpdateTask } from "../schemas/index";
@@ -14,6 +24,22 @@ export interface ListTasksOpts {
   taskType?: "task" | "activity";
   limit?: number;
   offset?: number;
+}
+
+/**
+ * The order of tasks that are not done: by their place (`priority`), then
+ * by plan date, newest first, and by id so that no two tasks tie. The task
+ * lists show it, and `reorderTasks` sorts within it.
+ */
+function openTaskOrder(
+  t: Pick<typeof task, "priority" | "scheduledAt" | "createdAt" | "id">,
+) {
+  return [
+    sql`${t.priority} ASC NULLS LAST`,
+    asc(t.scheduledAt),
+    desc(t.createdAt),
+    asc(t.id),
+  ];
 }
 
 export async function listTasks(db: Database, opts: ListTasksOpts = {}) {
@@ -44,14 +70,10 @@ export async function listTasks(db: Database, opts: ListTasksOpts = {}) {
     },
     // Done tasks come with the last one ticked off first; the others by
     // priority, then by plan date.
-    orderBy: (t, { asc, desc }) =>
+    orderBy: (t) =>
       opts.status === "done"
         ? [sql`${t.doneAt} DESC NULLS LAST`, desc(t.createdAt), desc(t.id)]
-        : [
-            sql`${t.priority} ASC NULLS LAST`,
-            asc(t.scheduledAt),
-            desc(t.createdAt),
-          ],
+        : openTaskOrder(t),
     limit: opts.limit,
     offset: opts.offset,
   });
@@ -323,14 +345,13 @@ export async function deleteTask(db: Database, id: number) {
 export async function reorderTasks(db: Database, orderedIds: number[]) {
   if (orderedIds.length === 0) return;
   await db.transaction(async (tx) => {
+    // One reorder at a time: two that overlap would both read the old order
+    // and could give two tasks the same place.
+    await tx.execute(sql`select pg_advisory_xact_lock(${TASK_ORDER_LOCK})`);
     const open = await tx.query.task.findMany({
       columns: { id: true, priority: true },
       where: eq(task.status, "open"),
-      orderBy: (t, { asc, desc }) => [
-        sql`${t.priority} ASC NULLS LAST`,
-        asc(t.scheduledAt),
-        desc(t.createdAt),
-      ],
+      orderBy: (t) => openTaskOrder(t),
     });
     const order = mergeOrder(
       open.map((t) => t.id),
@@ -346,6 +367,9 @@ export async function reorderTasks(db: Database, orderedIds: number[]) {
     }
   });
 }
+
+/** An arbitrary, fixed key for the lock in {@link reorderTasks}. */
+const TASK_ORDER_LOCK = 4_711_002;
 
 /**
  * The full order with the places of `part` filled by `part` in its own

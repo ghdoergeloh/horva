@@ -54,6 +54,8 @@ export function useSortableTaskOrder(serverOrder: number[]): number[] {
 
   const reorderMutation = useMutation({
     mutationFn: (ids: number[]) => client.task.reorder({ orderedIds: ids }),
+    // Drops are saved one after the other, in the order they were made.
+    scope: { id: "task-reorder" },
     // The drop stays until the lists have loaded the saved order; a later
     // drop keeps its own pending order.
     onSettled: async (_data, _error, ids) => {

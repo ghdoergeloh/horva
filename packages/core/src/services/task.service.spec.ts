@@ -3,7 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Database } from "@horva/db/client";
 import type { TestDatabase } from "@horva/db/testing";
-import { label, taskLabel } from "@horva/db/schema";
+import { eq } from "@horva/db";
+import { label, task, taskLabel } from "@horva/db/schema";
 import { createTestDatabase } from "@horva/db/testing";
 
 import { createProjectFixture, createTaskFixture } from "../test-support/db.js";
@@ -283,6 +284,34 @@ describe("reorderTasks", () => {
 
     const order = (await listTasks(db, { status: "open" })).map((t) => t.name);
     expect(order).toEqual(["A", "D", "C", "B"]);
+  });
+
+  it("sorts within the order the task list shows, also on a tie", async () => {
+    const proj = await createProjectFixture(db);
+    // Same place (none), plan date and creation time: only the id decides.
+    const createdAt = new Date("2026-06-01T08:00:00.000Z");
+    const rows = await db
+      .insert(task)
+      .values(
+        ["A", "B", "C"].map((name) => ({
+          name,
+          projectId: proj.id,
+          createdAt,
+        })),
+      )
+      .returning();
+    const [a, b, c] = rows.sort((x, y) => x.id - y.id);
+    if (!a || !b || !c) throw new Error("fixtures missing");
+    // A changed row moves to the end of the table, so without the id the
+    // database would return A last.
+    await db.update(task).set({ notes: "moved" }).where(eq(task.id, a.id));
+    const shown = (await listTasks(db, { status: "open" })).map((t) => t.name);
+    expect(shown).toEqual(["A", "B", "C"]);
+
+    await reorderTasks(db, [c.id, a.id]);
+
+    const order = (await listTasks(db, { status: "open" })).map((t) => t.name);
+    expect(order).toEqual(["C", "B", "A"]);
   });
 
   it("leaves tasks that are not open out of the order", async () => {
