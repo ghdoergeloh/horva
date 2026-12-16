@@ -90,6 +90,7 @@ jobs:
         with:
           name: story-screenshots
           path: packages/ui/.vitest
+          include-hidden-files: true
           retention-days: 7
 
       - name: CRAP score report

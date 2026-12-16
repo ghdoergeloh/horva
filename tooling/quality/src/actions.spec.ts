@@ -39,4 +39,20 @@ describe("the GitHub Actions", () => {
       .map(([action]) => action);
     expect(multiple).toEqual([]);
   });
+
+  // actions/upload-artifact leaves out hidden files and folders unless
+  // told otherwise, so a path like packages/ui/.vitest uploads nothing.
+  it("upload hidden folders only with include-hidden-files", () => {
+    const missing: string[] = [];
+    for (const file of files) {
+      const text = readFileSync(path.join(root, file), "utf8");
+      for (const step of text.split(/\n\s*- /)) {
+        if (!step.includes("actions/upload-artifact@")) continue;
+        const hidden = /\n\s*path:[^\n]*(^|[\s/])\.[\w-]/m.test(step);
+        if (hidden && !/include-hidden-files:\s*true/.test(step))
+          missing.push(`${file}: ${step.split("\n")[0] ?? ""}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
 });

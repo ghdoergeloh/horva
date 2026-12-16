@@ -140,8 +140,10 @@ overrides:
   "@esbuild-kit/core-utils>esbuild": ^0.28.2
   # electron-builder 26 pins tar 7, minimatch 9 and 10 and node-gyp 12 (with
   # tar 7), which have known advisories. The fixed versions keep the APIs
-  # that electron-builder uses; the electron job in CI packs the app with
-  # them. Remove these once electron-builder 27 is out.
+  # that electron-builder uses. The electron job in CI packs a tar.gz, which
+  # goes through tar and minimatch of app-builder-lib; @electron/universal
+  # (macOS universal builds) and node-gyp (native modules) run only in a
+  # release. Remove these once electron-builder 27 is out.
   "app-builder-lib>tar": ^8.1.8
   "app-builder-lib>minimatch": ^11.0.10
   "@electron/universal>minimatch": ^11.0.10
