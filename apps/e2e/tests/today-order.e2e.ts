@@ -1,27 +1,10 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Locator } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 
-import { signUp } from "../src/api";
-import { WEB_URL } from "../src/env";
+import { rpc, signUp } from "../src/api";
 
 // "Jetzt fällig" (due now) on Today keeps the order of the task list and
 // can be sorted by drag and drop; the new order shows in the task list, too.
-
-/** Calls a procedure of the API with the session of the page. */
-async function rpc<T>(
-  page: Page,
-  path: string,
-  input: unknown,
-  /** oRPC types of the input fields, e.g. `[[1, "scheduledAt"]]` for a date. */
-  meta?: [number, string][],
-): Promise<T> {
-  const response = await page.request.post(`/api/rpc/${path}`, {
-    data: meta ? { json: input, meta } : { json: input },
-    headers: { Origin: WEB_URL },
-  });
-  expect(response.ok(), await response.text()).toBe(true);
-  return ((await response.json()) as { json: T }).json;
-}
 
 /** Projects and tasks of the current test; deleted after it. */
 const projects: number[] = [];
@@ -33,10 +16,18 @@ test.afterEach(async ({ page }) => {
     await rpc(page, "project/delete", { id });
 });
 
-/** The names of the task cards inside `scope`, top to bottom. */
+const names = ["First", "Second", "Third"];
+
+/**
+ * The names of this test's task cards inside `scope`, top to bottom. Cards
+ * of other tests are left out.
+ */
 async function cardNames(scope: Locator) {
   const cards = await scope.getByRole("group").all();
-  return Promise.all(cards.map((card) => card.getAttribute("aria-label")));
+  const labels = await Promise.all(
+    cards.map((card) => card.getAttribute("aria-label")),
+  );
+  return labels.filter((label) => label !== null && names.includes(label));
 }
 
 test("tasks due now can be sorted, and the task list keeps that order", async ({
@@ -56,7 +47,7 @@ test("tasks due now can be sorted, and the task list keeps that order", async ({
     return date.toISOString();
   });
   const ids: number[] = [];
-  for (const name of ["First", "Second", "Third"]) {
+  for (const name of names) {
     const { task } = await rpc<{ task: { id: number } }>(
       page,
       "task/create",
@@ -82,9 +73,11 @@ test("tasks due now can be sorted, and the task list keeps that order", async ({
     .toEqual(["First", "Second", "Third"]);
 
   // Keyboard drag: Space picks the task up, an arrow moves it, Space drops.
+  // The handle sits next to the card, in the row of `SortableTask`.
   const handle = dueNow
-    .getByRole("button", { name: "Ziehen zum Neuordnen" })
-    .first();
+    .getByRole("group", { name: "First" })
+    .locator("xpath=../..")
+    .getByRole("button", { name: "Ziehen zum Neuordnen" });
   await handle.focus();
   // dnd-kit announces each step by task id; the next key waits for it.
   const [first, second] = ids.map(String);
