@@ -88,6 +88,9 @@ catalog:
   tsx: ^4.23.16
   turbo: ^2.11.14
   typescript: ^7.0.2
+  # TypeScript 7.0 has no compiler API. Storybook reads component props with
+  # TypeScript 6 until 7.1 is out (see packages/ui/.storybook/main.ts).
+  typescript-6: npm:typescript@^6.0.3
   vite: ^8.4.3
   vitest: ^5.1.2
   zod: ^4.6.7
@@ -105,8 +108,9 @@ linkWorkspacePackages: true
 # uses. One shared version avoids two copies of the native binary.
 overrides:
   lightningcss: ^1.33.0
-  # drizzle-kit 0.31 loads TypeScript configs through @esbuild-kit, which
-  # pins an esbuild with a known advisory (GHSA-67mh-4wv8-2f99).
+  # drizzle-kit installs @esbuild-kit/esm-loader without using it. It pins an
+  # esbuild with a known advisory (GHSA-67mh-4wv8-2f99). Remove this once
+  # drizzle-kit drops the dependency.
   "@esbuild-kit/core-utils>esbuild": ^0.28.2
 
 # dependency-cruiser needs the TypeScript compiler API, which TypeScript 7.0

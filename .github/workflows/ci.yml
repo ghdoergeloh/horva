@@ -70,7 +70,13 @@ jobs:
         run: pnpm build
 
       - name: Storybook build
-        run: pnpm -F @repo/ui build-storybook --quiet
+        run: |
+          pnpm -F @repo/ui build-storybook --quiet
+          # Storybook still builds when it cannot read the props of a component.
+          if grep -q '"error"' packages/ui/storybook-static/manifests/components.json; then
+            echo "::error::Storybook could not read the props of a component (see storybook-static/manifests/components.json)"
+            exit 1
+          fi
 
       - name: Unit tests with coverage
         env:
@@ -276,7 +282,7 @@ jobs:
       - name: Workflow security (zizmor)
         uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
-          version: 1.30.1
+          version: 1.33.1
           config: .github/zizmor.yml
           # Print the findings; do not upload them to code scanning.
           advanced-security: false
