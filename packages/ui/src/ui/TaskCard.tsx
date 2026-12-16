@@ -1,7 +1,7 @@
 "use client";
 
 import type React from "react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Calendar,
   CalendarPlus,
@@ -48,6 +48,8 @@ export interface TaskCardStrings {
   total: string;
   /** Accessible name and tooltip of the details button. */
   openDetails: string;
+  /** Accessible name of the title button and of its text field. */
+  rename: string;
 }
 
 export const taskCardStrings: TaskCardStrings = {
@@ -64,6 +66,7 @@ export const taskCardStrings: TaskCardStrings = {
   running: "läuft",
   total: "Gesamtzeit",
   openDetails: "Details öffnen",
+  rename: "Umbenennen",
 };
 
 export interface TaskCardProps {
@@ -85,6 +88,12 @@ export interface TaskCardProps {
   /** Hides the "Heute" button. */
   isPlannedToday?: boolean;
   onToggleDone?: (isDone: boolean) => void;
+  /**
+   * Renames the task. The title then turns into a text field on press and
+   * on `F2`; Enter or leaving the field saves, Escape cancels. Called only
+   * with a new, non-empty name.
+   */
+  onRename?: (title: string) => void;
   /**
    * An activity is done for today: it moves on to its next date. Shown as
    * the repeat button in front of the card.
@@ -147,7 +156,8 @@ export type TaskCardShortcut =
   | "start"
   | "stop"
   | "planToday"
-  | "openDate";
+  | "openDate"
+  | "rename";
 
 /** The state of the card that decides which keys work. */
 export interface TaskCardKeyState {
@@ -158,12 +168,14 @@ export interface TaskCardKeyState {
   isRunning: boolean;
   canPlanToday: boolean;
   canOpenDate: boolean;
+  canRename: boolean;
 }
 
 /**
  * The action of a key on a focused card: Space ticks it off (only on the
  * card itself, buttons keep their Space), `S` starts or stops, `H` plans
- * it for today, `D` opens the date. Null when the key does nothing.
+ * it for today, `D` opens the date, `F2` renames it. Null when the key
+ * does nothing.
  */
 export function taskCardShortcut(
   key: string,
@@ -179,6 +191,8 @@ export function taskCardShortcut(
       return state.canPlanToday ? "planToday" : null;
     case "d":
       return state.canOpenDate ? "openDate" : null;
+    case "f2":
+      return state.canRename ? "rename" : null;
     default:
       return null;
   }
@@ -229,7 +243,8 @@ function handleCardKey(
  * A task or activity as a card on "Today" and in task lists. Checkbox and
  * start button sit in front; "Heute" and further actions appear on hover
  * and on keyboard focus. With the card focused, Space ticks it off, `S`
- * starts or stops it, `H` plans it for today and `D` opens the date.
+ * starts or stops it, `H` plans it for today, `D` opens the date and `F2`
+ * renames it. With `onRename`, a press on the title renames it, too.
  */
 export function TaskCard({
   title,
@@ -244,6 +259,7 @@ export function TaskCard({
   dateLabel,
   isPlannedToday = false,
   onToggleDone,
+  onRename,
   onActivityDone,
   onStart,
   onStop,
@@ -258,6 +274,7 @@ export function TaskCard({
 }: TaskCardProps) {
   const t = { ...taskCardStrings, ...strings };
   const [isDateOpen, setDateOpen] = useState(false);
+  const [isRenaming, setRenaming] = useState(false);
   const { isActivity, done, running, showToday, showDate } = cardState({
     kind,
     isDone,
@@ -278,6 +295,7 @@ export function TaskCard({
         isRunning: running,
         canPlanToday: showToday,
         canOpenDate: showDate,
+        canRename: Boolean(onRename) && !isRenaming,
       },
       {
         toggleDone: () =>
@@ -286,6 +304,7 @@ export function TaskCard({
         stop: () => onStop?.(),
         planToday: () => onPlanToday?.(),
         openDate: () => (datePopover ? setDateOpen(true) : onDateClick?.()),
+        rename: () => setRenaming(true),
       },
     );
 
@@ -310,7 +329,12 @@ export function TaskCard({
       aria-label={title}
       // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
       tabIndex={0}
-      aria-keyshortcuts={isActivity ? "S H D" : "Space S H D"}
+      aria-keyshortcuts={[
+        isActivity ? "S H D" : "Space S H D",
+        onRename ? "F2" : "",
+      ]
+        .join(" ")
+        .trim()}
       onKeyDown={onKeyDown}
       data-running={running || undefined}
       data-done={done || undefined}
@@ -334,14 +358,14 @@ export function TaskCard({
       />
 
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div
-          className={twMerge(
-            "text-body-strong [overflow-wrap:anywhere]",
-            done && "text-muted-foreground line-through",
-          )}
-        >
-          {title}
-        </div>
+        <Title
+          title={title}
+          isDone={done}
+          isRenaming={isRenaming}
+          onRenamingChange={setRenaming}
+          onRename={onRename}
+          t={t}
+        />
         <Meta
           isRunning={running}
           activity={isActivity ? (activityInfo ?? "") : undefined}
@@ -436,6 +460,97 @@ function Side({
         </span>
       )}
     </div>
+  );
+}
+
+const titleText = tv({
+  base: "text-body-strong [overflow-wrap:anywhere]",
+  variants: {
+    isDone: { true: "text-muted-foreground line-through" },
+  },
+});
+
+const titleButton = tv({
+  extend: focusRing,
+  base: "-mx-1 cursor-text self-start rounded-sm px-1 text-left",
+  variants: {
+    // A dotted underline on hover; a done title keeps its plain line-through.
+    isDone: {
+      false: "underline-offset-4 hover:underline hover:decoration-dotted",
+    },
+  },
+});
+
+/**
+ * The title. With `onRename` it is a button that turns into a text field.
+ * Enter or leaving the field saves the trimmed name, Escape cancels.
+ */
+function Title({
+  title,
+  isDone,
+  isRenaming,
+  onRenamingChange,
+  onRename,
+  t,
+}: {
+  title: string;
+  isDone: boolean;
+  isRenaming: boolean;
+  onRenamingChange: (isRenaming: boolean) => void;
+  onRename?: (title: string) => void;
+  t: TaskCardStrings;
+}) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const text = titleText({ isDone });
+  if (!onRename) return <div className={text}>{title}</div>;
+
+  const finish = (value: string | null, refocus: boolean) => {
+    onRenamingChange(false);
+    const name = value?.trim();
+    if (name && name !== title) onRename(name);
+    // Back on the title after Enter or Escape; after a click elsewhere the
+    // focus stays where the user put it.
+    if (refocus) requestAnimationFrame(() => buttonRef.current?.focus());
+  };
+
+  if (isRenaming)
+    return (
+      <input
+        aria-label={t.rename}
+        defaultValue={title}
+        // oxlint-disable-next-line jsx-a11y/no-autofocus -- The field opens on a user action and takes its focus.
+        autoFocus
+        onFocus={(event) => event.currentTarget.select()}
+        onBlur={(event) => finish(event.currentTarget.value, false)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            finish(event.currentTarget.value, true);
+          } else if (event.key === "Escape") {
+            // Escape belongs to the field, not to a dialog around the card.
+            event.preventDefault();
+            event.stopPropagation();
+            finish(null, true);
+          }
+        }}
+        className={twMerge(
+          text,
+          "border-input-border -mx-1 rounded-sm border bg-transparent px-1 text-current outline-none",
+        )}
+      />
+    );
+
+  return (
+    <RACButton
+      ref={buttonRef}
+      aria-label={`${t.rename}: ${title}`}
+      onPress={() => onRenamingChange(true)}
+      className={(renderProps) =>
+        titleButton({ ...renderProps, isDone, className: text })
+      }
+    >
+      {title}
+    </RACButton>
   );
 }
 

@@ -37,8 +37,8 @@ export type TaskRow = Awaited<
 
 /**
  * A task or activity of the task lists, as the `TaskCard` of `@horva/ui`.
- * The card saves its own changes: done, start and stop, the date, labels
- * and the recurrence of an activity.
+ * The card saves its own changes: done, the name, start and stop, the date,
+ * labels and the recurrence of an activity.
  */
 export function TaskListCard({
   task,
@@ -222,6 +222,7 @@ export function TaskListCard({
         dateLabel={scheduledAt ? formatScheduledDate(scheduledAt) : null}
         isPlannedToday={isPlannedToday}
         onToggleDone={(done) => doneMutation.mutate(done)}
+        onRename={(name) => updateMutation.mutate({ name })}
         onActivityDone={
           isActivity ? () => doneMutation.mutate(true) : undefined
         }
@@ -247,6 +248,7 @@ export function TaskListCard({
           running: t("taskList.running"),
           total: t("taskList.total"),
           openDetails: t("taskList.openDetails"),
+          rename: t("taskList.rename"),
         }}
       />
       {isActivity && (

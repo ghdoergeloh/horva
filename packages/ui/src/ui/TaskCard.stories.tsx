@@ -15,6 +15,7 @@ const callbacks = {
   onPlanToday: fn(),
   onDateClick: fn(),
   onOpenDetails: fn(),
+  onRename: fn(),
 };
 
 const meta = {
@@ -207,6 +208,66 @@ export const ActionsOnFocus: Story = {
   },
 };
 
+/** A press on the title turns it into a field; Enter saves the new name. */
+export const Rename: Story = {
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const calls = counter(args.onRename);
+    const toggles = counter(args.onToggleDone);
+    await userEvent.click(canvas.getByRole("button", { name: /^Umbenennen:/ }));
+    const field = canvas.getByRole("textbox", { name: "Umbenennen" });
+    await expect(field).toHaveFocus();
+    await expect(field).toHaveValue("Rechnung an Kranich schreiben");
+    // The field keeps the keys of the card: Space and S only type.
+    await userEvent.keyboard("  Rechnung senden  {Enter}");
+    await expect(calls()).toBe(1);
+    await expect(args.onRename).toHaveBeenLastCalledWith("Rechnung senden");
+    await expect(toggles()).toBe(0);
+    await waitFor(() =>
+      expect(
+        canvas.getByRole("button", { name: /^Umbenennen:/ }),
+      ).toHaveFocus(),
+    );
+  },
+  parameters: { screenshot: false },
+};
+
+/** Escape, an empty name and the same name save nothing. */
+export const RenameCancel: Story = {
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const calls = counter(args.onRename);
+    const title = () => canvas.getByRole("button", { name: /^Umbenennen:/ });
+    await userEvent.click(title());
+    await userEvent.keyboard("Anders{Escape}");
+    await userEvent.click(title());
+    await userEvent.keyboard("{Backspace}{Enter}");
+    await userEvent.click(title());
+    await userEvent.keyboard("{Enter}");
+    await expect(calls()).toBe(0);
+    await expect(title()).toHaveTextContent("Rechnung an Kranich schreiben");
+  },
+  parameters: { screenshot: false },
+};
+
+/** F2 on the focused card renames it; leaving the field saves. */
+export const RenameKeyboard: Story = {
+  play: async ({ args, canvasElement }) => {
+    const canvas = within(canvasElement);
+    const calls = counter(args.onRename);
+    await userEvent.tab();
+    await expect(canvas.getByRole("group")).toHaveFocus();
+    await userEvent.keyboard("{F2}");
+    const field = canvas.getByRole("textbox", { name: "Umbenennen" });
+    await expect(field).toHaveFocus();
+    await userEvent.keyboard("Neu");
+    await userEvent.tab();
+    await expect(calls()).toBe(1);
+    await expect(args.onRename).toHaveBeenLastCalledWith("Neu");
+  },
+  parameters: { screenshot: false },
+};
+
 /** The side-panel icon after the menu opens the details. */
 export const OpenDetails: Story = {
   args: { actions: more },
@@ -309,6 +370,10 @@ export const KeyboardTabOrder: Story = {
     await expect(canvas.getByRole("button", { name: "Starten" })).toHaveFocus();
     await userEvent.keyboard("{Enter}");
     await expect(start()).toBe(1);
+    await userEvent.tab();
+    await expect(
+      canvas.getByRole("button", { name: /^Umbenennen:/ }),
+    ).toHaveFocus();
     await userEvent.tab();
     await expect(
       canvas.getByRole("button", { name: "Datum: Datum" }),
