@@ -1,4 +1,8 @@
 import { useId, useState } from "react";
+import {
+  SortableContext,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
 import { CalendarDate } from "@internationalized/date";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
@@ -9,10 +13,12 @@ import { Button } from "@horva/ui/Button";
 import { Loader } from "@horva/ui/Logo";
 
 import { DraggableTask } from "#/components/DraggableTask.js";
+import { SortableTask } from "#/components/SortableTask.js";
 import { TaskCard } from "#/components/TaskCard.js";
 import { useDetailDrawer } from "#/contexts/DetailDrawerContext.js";
 import i18n from "#/i18n/index.js";
 import { client } from "#/lib/orpc.js";
+import { useSortableTaskOrder } from "#/lib/sortableTaskOrder.js";
 import { calcTotalMinutes } from "#/lib/taskUtils.js";
 import { useNow } from "#/lib/useNow.js";
 
@@ -152,15 +158,18 @@ function DailyOverview() {
     return toCalendarDate(t.scheduledAt).compare(todayDate) === 0;
   });
 
-  // Due now: no time component, or scheduled time in the past
-  const dueNow = todayTasks
-    .filter((t) => {
-      if (!t.scheduledAt) return false;
-      const d = t.scheduledAt;
-      // If time is midnight (00:00), treat as "no specific time" → due now
-      return d.getHours() === 0 && d.getMinutes() === 0 ? true : d <= now;
-    })
-    .sort(byScheduledAt);
+  // Due now: no time component, or scheduled time in the past. These keep
+  // the order of the task list (the server sends it) and can be sorted.
+  const dueNowTasks = todayTasks.filter((t) => {
+    if (!t.scheduledAt) return false;
+    const d = t.scheduledAt;
+    // If time is midnight (00:00), treat as "no specific time" → due now
+    return d.getHours() === 0 && d.getMinutes() === 0 ? true : d <= now;
+  });
+  const dueNowIds = useSortableTaskOrder(dueNowTasks.map((t) => t.id));
+  const dueNow = dueNowIds
+    .map((id) => dueNowTasks.find((t) => t.id === id))
+    .filter((t): t is TaskRow => t !== undefined);
 
   // Later today: future time
   const laterToday = todayTasks
@@ -191,11 +200,13 @@ function DailyOverview() {
 
   function renderCard(
     t: TaskRow,
-    opts?: { scheduledTime?: string; overdue?: boolean },
+    opts?: { scheduledTime?: string; overdue?: boolean; sortable?: boolean },
   ) {
+    const { sortable = false, ...cardOpts } = opts ?? {};
     const isActivity = t.taskType === "activity";
+    const Wrapper = sortable ? SortableTask : DraggableTask;
     return (
-      <DraggableTask
+      <Wrapper
         key={t.id}
         task={{
           type: "task",
@@ -229,9 +240,9 @@ function DailyOverview() {
             removeLabelMutation.mutate({ taskId: t.id, labelId })
           }
           onOpenDetails={() => openTask(t.id)}
-          {...opts}
+          {...cardOpts}
         />
-      </DraggableTask>
+      </Wrapper>
     );
   }
 
@@ -273,7 +284,12 @@ function DailyOverview() {
             </p>
           </div>
         ) : (
-          dueNow.map((t) => renderCard(t))
+          <SortableContext
+            items={dueNowIds}
+            strategy={verticalListSortingStrategy}
+          >
+            {dueNow.map((t) => renderCard(t, { sortable: true }))}
+          </SortableContext>
         )}
       </TaskSection>
 

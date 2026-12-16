@@ -8,9 +8,9 @@ import type { TaskDragData } from "#/contexts/TaskDragContext.js";
  * Wraps a task card with a drag handle so it can be dropped onto a project in
  * the sidebar.
  *
- * Used by the lists that don't reorder (Today, per-project). The overview page
- * has its own sortable wrapper, because reordering and moving share one drag
- * there and useSortable already provides the handle.
+ * Used by the lists that don't reorder (per-project, and the time-ordered
+ * sections of Today). Sortable lists use `SortableTask`, where one drag both
+ * sorts and moves.
  */
 export function DraggableTask({
   task,
