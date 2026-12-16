@@ -26,6 +26,7 @@ import { tv, twMerge } from "../lib/tw";
 import { Button } from "./Button";
 import { Checkbox } from "./Checkbox";
 import { Chip, LiveBadge } from "./Chip";
+import { fieldBorderStyles } from "./Field";
 import { Tooltip } from "./Tooltip";
 
 /** The texts of the TaskCard. German by default. */
@@ -91,9 +92,11 @@ export interface TaskCardProps {
   /**
    * Renames the task. The title then turns into a text field on press and
    * on `F2`; Enter or leaving the field saves, Escape cancels. Called only
-   * with a new, non-empty name.
+   * with a new, non-empty name. When it returns a promise, the card shows
+   * the new name until the promise settles, and the old one again when it
+   * fails.
    */
-  onRename?: (title: string) => void;
+  onRename?: (title: string) => unknown;
   /**
    * An activity is done for today: it moves on to its next date. Shown as
    * the repeat button in front of the card.
@@ -497,17 +500,25 @@ function Title({
   isDone: boolean;
   isRenaming: boolean;
   onRenamingChange: (isRenaming: boolean) => void;
-  onRename?: (title: string) => void;
+  onRename?: (title: string) => unknown;
   t: TaskCardStrings;
 }) {
   const buttonRef = useRef<HTMLButtonElement>(null);
+  // The new name while it is being saved.
+  const [savingTitle, setSavingTitle] = useState<string | null>(null);
   const text = titleText({ isDone });
   if (!onRename) return <div className={text}>{title}</div>;
+  const shown = savingTitle ?? title;
 
   const finish = (value: string | null, refocus: boolean) => {
     onRenamingChange(false);
     const name = value?.trim();
-    if (name && name !== title) onRename(name);
+    if (name && name !== shown) {
+      setSavingTitle(name);
+      void Promise.resolve(onRename(name))
+        .catch(() => undefined)
+        .finally(() => setSavingTitle(null));
+    }
     // Back on the title after Enter or Escape; after a click elsewhere the
     // focus stays where the user put it.
     if (refocus) requestAnimationFrame(() => buttonRef.current?.focus());
@@ -517,7 +528,7 @@ function Title({
     return (
       <input
         aria-label={t.rename}
-        defaultValue={title}
+        defaultValue={shown}
         // oxlint-disable-next-line jsx-a11y/no-autofocus -- The field opens on a user action and takes its focus.
         autoFocus
         onFocus={(event) => event.currentTarget.select()}
@@ -535,7 +546,8 @@ function Title({
         }}
         className={twMerge(
           text,
-          "border-input-border -mx-1 rounded-sm border bg-transparent px-1 text-current outline-none",
+          "-mx-1 rounded-sm border bg-transparent px-1 text-current",
+          fieldBorderStyles({ isFocusWithin: true }),
         )}
       />
     );
@@ -543,13 +555,13 @@ function Title({
   return (
     <RACButton
       ref={buttonRef}
-      aria-label={`${t.rename}: ${title}`}
+      aria-label={`${t.rename}: ${shown}`}
       onPress={() => onRenamingChange(true)}
       className={(renderProps) =>
         titleButton({ ...renderProps, isDone, className: text })
       }
     >
-      {title}
+      {shown}
     </RACButton>
   );
 }

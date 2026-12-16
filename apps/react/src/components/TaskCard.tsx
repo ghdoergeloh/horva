@@ -41,7 +41,8 @@ interface TaskCardProps {
   /** Ticks a task off (or on again when done); takes an activity off today. */
   onMarkDone?: () => void;
   allLabels?: LabelRow[];
-  onRename?: (name: string) => void;
+  /** Saves a new name; a rejected promise shows a message. */
+  onRename?: (name: string) => Promise<unknown>;
   /** Plans the task for a date (ISO string), or removes the date (`null`). */
   onPlan?: (date: string | null) => void;
   onSetRecurrence?: (rule: string | null) => void;
@@ -126,7 +127,20 @@ export function TaskCard({
 
   const { isPlannedToday, dateLabel } = planState(scheduledAt, scheduledTime);
 
-  const [failed, setFailed] = useState<"start" | "stop" | null>(null);
+  const [failed, setFailed] = useState<"start" | "stop" | "rename" | null>(
+    null,
+  );
+
+  async function rename(name: string) {
+    setFailed(null);
+    try {
+      await onRename?.(name);
+    } catch (error) {
+      setFailed("rename");
+      // The card shows the old name again.
+      throw error;
+    }
+  }
 
   async function run(action: "start" | "stop") {
     setFailed(null);
@@ -211,7 +225,7 @@ export function TaskCard({
         dateLabel={dateLabel}
         isPlannedToday={isPlannedToday}
         onToggleDone={isActivity ? undefined : onMarkDone}
-        onRename={onRename}
+        onRename={onRename ? rename : undefined}
         onActivityDone={isActivity ? onMarkDone : undefined}
         onStart={() => void run("start")}
         onStop={() => void run("stop")}
@@ -227,9 +241,13 @@ export function TaskCard({
       />
       {failed && (
         <p role="alert" className="text-destructive text-small mt-1">
-          {failed === "start"
-            ? t("startTaskDialog.failed")
-            : t("slotBar.stopFailed")}
+          {
+            {
+              start: t("startTaskDialog.failed"),
+              stop: t("slotBar.stopFailed"),
+              rename: t("taskCard.renameFailed"),
+            }[failed]
+          }
         </p>
       )}
       {onSetRecurrence && isRecurrenceOpen && (
