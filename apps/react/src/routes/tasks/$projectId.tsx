@@ -13,7 +13,7 @@ import { TextField } from "@horva/ui/TextField";
 import { DraggableTask } from "#/components/DraggableTask.js";
 import { useDetailDrawer } from "#/contexts/DetailDrawerContext.js";
 import { client } from "#/lib/orpc.js";
-import { byDoneAtNewestFirst } from "#/lib/taskUtils.js";
+import { mergeDonePage } from "#/lib/taskUtils.js";
 import type { TaskRow } from "./-components/TaskListCard.js";
 import { TaskListCard } from "./-components/TaskListCard.js";
 
@@ -193,16 +193,10 @@ function DoneTasksSection({
     enabled: open,
   });
 
-  // Append each new page into accumulated list
+  // Merge each loaded page into the accumulated list.
   useEffect(() => {
     if (!fetched) return;
-    setAccumulated((prev) => {
-      const existingIds = new Set(prev.map((task) => task.id));
-      const newItems = fetched.filter((task) => !existingIds.has(task.id));
-      if (newItems.length === 0) return prev;
-      // A task ticked off while the section is open belongs on top.
-      return byDoneAtNewestFirst([...prev, ...newItems]);
-    });
+    setAccumulated((prev) => mergeDonePage(prev, fetched));
   }, [fetched]);
   /* oxlint-enable react-hooks/set-state-in-effect */
 
