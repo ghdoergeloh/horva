@@ -29,11 +29,15 @@ const modalStyles = tv({
   },
 });
 
-export function Modal(props: ModalOverlayProps) {
+/**
+ * A centered modal over a dimmed page. Open state and dismiss props belong
+ * to the overlay; the modal inside only gets the content.
+ */
+export function Modal({ children, ...props }: ModalOverlayProps) {
   return (
     <ModalOverlay {...props} className={overlayStyles}>
       <div className="sticky top-0 left-0 box-border flex h-(--visual-viewport-height) w-full items-center justify-center">
-        <RACModal {...props} className={modalStyles} />
+        <RACModal className={modalStyles}>{children}</RACModal>
       </div>
     </ModalOverlay>
   );
