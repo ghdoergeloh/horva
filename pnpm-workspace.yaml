@@ -37,7 +37,7 @@ catalog:
   "@orpc/server": ^1.17.3
   "@orpc/tanstack-query": ^1.17.3
   # Exact: Playwright and the Vitest browser tests share one Chromium build.
-  "@playwright/test": 1.66.0
+  "@playwright/test": 1.66.1
   # Exact versions: `email dev` requires @react-email/ui to match react-email.
   "@react-email/ui": 6.11.20
   "@storybook/addon-a11y": ^11.0.5
@@ -89,7 +89,7 @@ catalog:
   oxlint-tsgolint: ^7.0.2009
   pg: ^8.23.1
   # Exact: Playwright and the Vitest browser tests share one Chromium build.
-  playwright: 1.66.0
+  playwright: 1.66.1
   react-aria: ^3.54.0
   react-aria-components: ^1.23.0
   react-email: 6.11.20
